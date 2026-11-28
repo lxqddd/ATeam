@@ -7,25 +7,31 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/lxqddd/ATeam/internal/agent"
+	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ChatService struct {
-	newRunner func(ctx context.Context) (*agent.Runner, func(), error)
-	emitFn    func(name string, data any)
-	mu        sync.Mutex
-	active    map[string]context.CancelFunc
+	messages       *store.MessageRepo
+	conversationID string
+	newRunner      func(ctx context.Context) (*agent.Runner, func(), error)
+	emitFn         func(name string, data any)
+	mu             sync.Mutex
+	active         map[string]context.CancelFunc
 }
 
 func NewChatService(
+	messages *store.MessageRepo,
+	conversationID string,
 	newRunner func(ctx context.Context) (*agent.Runner, func(), error),
 ) *ChatService {
 	return &ChatService{
-		newRunner: newRunner,
-		emitFn:    emitEvent,
-		active:    map[string]context.CancelFunc{},
+		messages:       messages,
+		conversationID: conversationID,
+		newRunner:      newRunner,
+		emitFn:         emitEvent,
+		active:         map[string]context.CancelFunc{},
 	}
 }
 
@@ -36,17 +42,45 @@ func emitEvent(name string, data any) {
 }
 
 type Message struct {
-	ID      string `json:"id"`
-	Role    string `json:"role"`
-	Content string `json:"content"`
-	Status  string `json:"status"`
-	Error   string `json:"error,omitempty"`
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	AgentID   string `json:"agentId,omitempty"`
+	Content   string `json:"content"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Seq       int64  `json:"seq"`
+	CreatedAt string `json:"createdAt"`
 }
 
 type Delta struct {
 	MessageID string `json:"messageId"`
 	Kind      string `json:"kind"`
 	Delta     string `json:"delta"`
+}
+
+func toAPIMessage(message store.Message) Message {
+	return Message{
+		ID:        message.ID,
+		Role:      message.Role,
+		AgentID:   message.AgentID,
+		Content:   message.Content,
+		Status:    message.Status,
+		Error:     message.Error,
+		Seq:       message.Seq,
+		CreatedAt: message.CreatedAt,
+	}
+}
+
+func (s *ChatService) GetMessages() ([]Message, error) {
+	rows, err := s.messages.List(s.conversationID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Message, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toAPIMessage(row))
+	}
+	return out, nil
 }
 
 func (s *ChatService) SendMessage(text string) (string, error) {
@@ -57,34 +91,41 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 		return "", fmt.Errorf("message exceeds 32000 characters")
 	}
 
-	userID := uuid.NewString()
-	agentID := uuid.NewString()
+	user, err := s.messages.Create(
+		s.conversationID, "user", "", text, "done",
+	)
+	if err != nil {
+		return "", err
+	}
+	reply, err := s.messages.Create(
+		s.conversationID, "agent", "__lead__", "", "streaming",
+	)
+	if err != nil {
+		return "", err
+	}
 
-	s.emitFn("conversation:message-created", Message{
-		ID: userID, Role: "user", Content: text, Status: "done",
-	})
-	s.emitFn("conversation:message-created", Message{
-		ID: agentID, Role: "agent", Status: "streaming",
-	})
+	s.emitFn("conversation:message-created", toAPIMessage(user))
+	s.emitFn("conversation:message-created", toAPIMessage(reply))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	s.mu.Lock()
-	s.active[agentID] = cancel
+	s.active[reply.ID] = cancel
 	s.mu.Unlock()
 
 	go func() {
 		defer func() {
 			cancel()
 			s.mu.Lock()
-			delete(s.active, agentID)
+			delete(s.active, reply.ID)
 			s.mu.Unlock()
 		}()
 
 		runner, closeFn, err := s.newRunner(ctx)
 		if err != nil {
-			s.emitFn("conversation:message-updated", Message{
-				ID: agentID, Role: "agent", Status: "error", Error: err.Error(),
-			})
+			_ = s.messages.Update(reply.ID, "", "error", err.Error())
+			reply.Status = "error"
+			reply.Error = err.Error()
+			s.emitFn("conversation:message-updated", toAPIMessage(reply))
 			return
 		}
 		defer closeFn()
@@ -96,7 +137,7 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 			}
 			content.WriteString(event.Delta)
 			s.emitFn("conversation:message-delta", Delta{
-				MessageID: agentID, Kind: "text", Delta: event.Delta,
+				MessageID: reply.ID, Kind: "text", Delta: event.Delta,
 			})
 		})
 
@@ -110,13 +151,14 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 				errText = runErr.Error()
 			}
 		}
-		s.emitFn("conversation:message-updated", Message{
-			ID: agentID, Role: "agent", Content: content.String(),
-			Status: status, Error: errText,
-		})
+		_ = s.messages.Update(reply.ID, content.String(), status, errText)
+		reply.Content = content.String()
+		reply.Status = status
+		reply.Error = errText
+		s.emitFn("conversation:message-updated", toAPIMessage(reply))
 	}()
 
-	return userID, nil
+	return user.ID, nil
 }
 
 func (s *ChatService) StopMessage(messageID string) error {
@@ -127,5 +169,15 @@ func (s *ChatService) StopMessage(messageID string) error {
 		return fmt.Errorf("message is not streaming: %s", messageID)
 	}
 	cancel()
+	return nil
+}
+
+func (s *ChatService) DeleteMessage(messageID string) error {
+	if err := s.messages.SoftDelete(messageID); err != nil {
+		return err
+	}
+	s.emitFn("conversation:message-deleted", map[string]string{
+		"messageId": messageID,
+	})
 	return nil
 }

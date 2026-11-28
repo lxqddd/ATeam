@@ -9,5 +9,6 @@ export {
 };
 
 export type {
+    Message,
     Settings
 } from "./models.js";

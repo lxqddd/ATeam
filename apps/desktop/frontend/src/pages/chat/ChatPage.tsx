@@ -1,15 +1,31 @@
 import { useEffect, useState } from "react";
-import { Send, Square } from "lucide-react";
+import { Send, Square, Trash2 } from "lucide-react";
+import {
+  DeleteMessage,
+  GetMessages,
+  SendMessage,
+  StopMessage,
+} from "../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice";
+import type { Message } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import {
   onMessageCreated,
   onMessageDelta,
   onMessageUpdated,
   type MessagePayload,
 } from "../../lib/events";
-import {
-  SendMessage,
-  StopMessage,
-} from "../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice";
+
+function toPayload(message: Message): MessagePayload {
+  return {
+    id: message.id,
+    role: message.role as MessagePayload["role"],
+    content: message.content,
+    status: message.status,
+    error: message.error,
+    agentId: message.agentId,
+    seq: message.seq,
+    createdAt: message.createdAt,
+  };
+}
 
 export function ChatPage() {
   const [messages, setMessages] = useState<MessagePayload[]>([]);
@@ -18,6 +34,24 @@ export function ChatPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    let cancelled = false;
+
+    GetMessages()
+      .then((rows) => {
+        if (cancelled) return;
+        setMessages((prev) => {
+          const persisted = (rows ?? []).map(toPayload);
+          const persistedIds = new Set(persisted.map((message) => message.id));
+          return [
+            ...persisted,
+            ...prev.filter((message) => !persistedIds.has(message.id)),
+          ].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
+        });
+      })
+      .catch(() => {
+        // Browser preview has no Wails runtime.
+      });
+
     const offCreated = onMessageCreated((message) => {
       setMessages((prev) => [...prev, message]);
       if (message.role === "agent" && message.status === "streaming") {
@@ -41,7 +75,9 @@ export function ChatPage() {
         setStreamingID((current) => (current === updated.id ? null : current));
       }
     });
+
     return () => {
+      cancelled = true;
       offCreated();
       offDelta();
       offUpdated();
@@ -64,6 +100,15 @@ export function ChatPage() {
     if (!streamingID) return;
     try {
       await StopMessage(streamingID);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await DeleteMessage(id);
+      setMessages((prev) => prev.filter((message) => message.id !== id));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -104,6 +149,15 @@ export function ChatPage() {
             {message.error && (
               <div className="mt-1 text-[11px] text-danger">{message.error}</div>
             )}
+            <button
+              type="button"
+              aria-label="删除消息"
+              className="mt-1 flex items-center gap-1 text-[11px] text-ink-subtle hover:text-danger"
+              onClick={() => void remove(message.id)}
+            >
+              <Trash2 size={12} />
+              删除
+            </button>
           </div>
         ))}
       </div>

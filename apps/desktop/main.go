@@ -41,10 +41,17 @@ func main() {
 	}
 	logger.Info("database ready", "path", dirs.DB)
 
+	messages := store.NewMessageRepo(db)
+	if count, err := messages.MarkInterruptedStreaming(); err != nil {
+		log.Fatal(err)
+	} else if count > 0 {
+		logger.Info("marked interrupted messages", "count", count)
+	}
+
 	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
 
 	// M0 uses the go-run fake agent; M2 replaces this with the bundled pi runtime.
-	chat := api.NewChatService(func(ctx context.Context) (*agent.Runner, func(), error) {
+	chat := api.NewChatService(messages, "__default__", func(ctx context.Context) (*agent.Runner, func(), error) {
 		client, err := pihost.Start(ctx, pihost.Spec{
 			Bin:  "go",
 			Args: []string{"run", "./cmd/fakepi"},

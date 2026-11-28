@@ -20,7 +20,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		t.Fatalf("build fakepi: %v\n%s", err, out)
 	}
 
-	svc := NewChatService(func(ctx context.Context) (*agent.Runner, func(), error) {
+	svc := newTestChatService(t, func(ctx context.Context) (*agent.Runner, func(), error) {
 		client, err := pihost.Start(ctx, pihost.Spec{Bin: bin})
 		if err != nil {
 			return nil, nil, err
@@ -57,5 +57,13 @@ func TestChatWithFakePiProcess(t *testing.T) {
 	defer mu.Unlock()
 	if !strings.Contains(content.String(), "Fake reply to: integration") {
 		t.Fatalf("unexpected content: %q", content.String())
+	}
+
+	messages, err := svc.GetMessages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 || messages[1].Status != "done" {
+		t.Fatalf("unexpected persisted messages: %#v", messages)
 	}
 }

@@ -5,6 +5,18 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as $models from "./models.js";
+
+export function DeleteMessage(messageID: string): $CancellablePromise<void> {
+    return $Call.ByID(3885901590, messageID);
+}
+
+export function GetMessages(): $CancellablePromise<$models.Message[] | null> {
+    return $Call.ByID(1526986756);
+}
+
 export function SendMessage(text: string): $CancellablePromise<string> {
     return $Call.ByID(2608360681, text);
 }

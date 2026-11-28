@@ -6,6 +6,9 @@ export type MessagePayload = {
   content: string;
   status: string;
   error?: string;
+  agentId?: string;
+  seq?: number;
+  createdAt?: string;
 };
 
 export type DeltaPayload = {

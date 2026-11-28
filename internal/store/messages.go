@@ -1,0 +1,155 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Message struct {
+	ID             string `json:"id"`
+	ConversationID string `json:"conversationId"`
+	Seq            int64  `json:"seq"`
+	Role           string `json:"role"`
+	AgentID        string `json:"agentId,omitempty"`
+	Content        string `json:"content"`
+	Status         string `json:"status"`
+	Error          string `json:"error,omitempty"`
+	CreatedAt      string `json:"createdAt"`
+	UpdatedAt      string `json:"updatedAt"`
+}
+
+type MessageRepo struct {
+	db *sql.DB
+}
+
+func NewMessageRepo(db *sql.DB) *MessageRepo {
+	return &MessageRepo{db: db}
+}
+
+func (r *MessageRepo) Create(
+	conversationID, role, agentID, content, status string,
+) (Message, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return Message{}, err
+	}
+	defer tx.Rollback()
+
+	var seq int64
+	if err := tx.QueryRow(
+		`SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE conversation_id=?`,
+		conversationID,
+	).Scan(&seq); err != nil {
+		return Message{}, err
+	}
+
+	id := uuid.NewString()
+	now := time.Now().UTC().Format(time.RFC3339)
+	contentJSON, err := textParts(content)
+	if err != nil {
+		return Message{}, err
+	}
+
+	var agent any
+	if agentID != "" {
+		agent = agentID
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO messages (
+			id, conversation_id, seq, role, agent_id, content_json, content_text,
+			status, created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, conversationID, seq, role, agent, contentJSON, content, status, now, now,
+	); err != nil {
+		return Message{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Message{}, err
+	}
+
+	return Message{
+		ID: id, ConversationID: conversationID, Seq: seq, Role: role,
+		AgentID: agentID, Content: content, Status: status,
+		CreatedAt: now, UpdatedAt: now,
+	}, nil
+}
+
+func (r *MessageRepo) List(conversationID string) ([]Message, error) {
+	rows, err := r.db.Query(
+		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
+		        content_text, status, error, created_at, updated_at
+		 FROM messages
+		 WHERE conversation_id=? AND status <> 'deleted'
+		 ORDER BY seq ASC`,
+		conversationID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	messages := []Message{}
+	for rows.Next() {
+		var message Message
+		if err := rows.Scan(
+			&message.ID, &message.ConversationID, &message.Seq, &message.Role,
+			&message.AgentID, &message.Content, &message.Status, &message.Error,
+			&message.CreatedAt, &message.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		messages = append(messages, message)
+	}
+	return messages, rows.Err()
+}
+
+func (r *MessageRepo) Update(id, content, status, errText string) error {
+	contentJSON, err := textParts(content)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Exec(
+		`UPDATE messages
+		 SET content_json=?, content_text=?, status=?, error=?, updated_at=?
+		 WHERE id=?`,
+		contentJSON, content, status, errText,
+		time.Now().UTC().Format(time.RFC3339), id,
+	)
+	return err
+}
+
+func (r *MessageRepo) SoftDelete(id string) error {
+	_, err := r.db.Exec(
+		`UPDATE messages SET status='deleted', updated_at=? WHERE id=?`,
+		time.Now().UTC().Format(time.RFC3339), id,
+	)
+	return err
+}
+
+func (r *MessageRepo) MarkInterruptedStreaming() (int64, error) {
+	result, err := r.db.Exec(
+		`UPDATE messages
+		 SET status='error', error=?, updated_at=?
+		 WHERE status='streaming'`,
+		"应用上次退出时中断", time.Now().UTC().Format(time.RFC3339),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+func textParts(content string) (string, error) {
+	if content == "" {
+		return "[]", nil
+	}
+	parts := []map[string]string{{"type": "text", "text": content}}
+	encoded, err := json.Marshal(parts)
+	if err != nil {
+		return "", err
+	}
+	return string(encoded), nil
+}
