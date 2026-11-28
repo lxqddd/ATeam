@@ -5,6 +5,7 @@ import (
 	"log"
 	"log/slog"
 
+	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -35,11 +36,16 @@ func main() {
 	}
 	logger.Info("database ready", "path", dirs.DB)
 
+	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
+
 	wailsApp := application.New(application.Options{
 		Name:        "ATeam",
 		Description: "Local-first multi-agent collaboration workspace",
 		Logger:      logger,
 		LogLevel:    slog.LevelWarn,
+		Services: []application.Service{
+			application.NewService(settings),
+		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),
 			DisableLogging: true,

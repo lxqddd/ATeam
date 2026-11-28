@@ -1,4 +1,5 @@
 import { THEMES, type ThemePref } from "../lib/theme";
+import { useSettingsStore } from "../stores/settings";
 import { useThemeStore } from "../stores/theme";
 
 const LABELS: Record<ThemePref, string> = {
@@ -16,7 +17,7 @@ const ALL: ThemePref[] = ["system", ...THEMES];
 
 export function ThemeSwitcher() {
   const pref = useThemeStore((s) => s.pref);
-  const setPref = useThemeStore((s) => s.setPref);
+  const setTheme = useSettingsStore((s) => s.setTheme);
 
   return (
     <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -25,7 +26,7 @@ export function ThemeSwitcher() {
           key={value}
           type="button"
           aria-pressed={pref === value}
-          onClick={() => setPref(value)}
+          onClick={() => void setTheme(value)}
           className={[
             "rounded-lg border p-2 text-left transition",
             pref === value

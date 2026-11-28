@@ -1,11 +1,19 @@
+import { useEffect } from "react";
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/shell/AppShell";
 import { AgentsPage } from "./pages/agents/AgentsPage";
 import { ChatPage } from "./pages/chat/ChatPage";
 import { ModelsPage } from "./pages/models/ModelsPage";
 import { SettingsPage } from "./pages/settings/SettingsPage";
+import { useSettingsStore } from "./stores/settings";
 
 export default function App() {
+  const load = useSettingsStore((s) => s.load);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   return (
     <HashRouter>
       <Routes>
