@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -23,6 +24,16 @@ func main() {
 	}
 	defer closeLog()
 	logger.Info("starting ATeam", "dataDir", dirs.Root)
+
+	db, err := store.Open(dirs.DB)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(db); err != nil {
+		log.Fatal(err)
+	}
+	logger.Info("database ready", "path", dirs.DB)
 
 	wailsApp := application.New(application.Options{
 		Name:        "ATeam",
