@@ -1,11 +1,58 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
-html,
-body,
-#root {
-  height: 100%;
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-canvas: var(--cd-color-bg);
+  --color-canvas-subtle: var(--cd-color-bg-subtle);
+  --color-surface: var(--cd-color-surface);
+  --color-raised: var(--cd-color-surface-raised);
+  --color-sunken: var(--cd-color-surface-sunken);
+  --color-ink: var(--cd-color-text);
+  --color-ink-muted: var(--cd-color-text-muted);
+  --color-ink-subtle: var(--cd-color-text-subtle);
+  --color-line: var(--cd-color-border);
+  --color-line-subtle: var(--cd-color-border-subtle);
+  --color-accent: var(--cd-color-accent);
+  --color-accent-strong: var(--cd-color-accent-strong);
+  --color-accent-soft: var(--cd-color-accent-soft);
+  --color-danger: var(--cd-color-danger);
+  --color-success: var(--cd-color-success);
+  --color-warning: var(--cd-color-warning);
+  --color-info: var(--cd-color-info);
+  --radius-xs: var(--cd-radius-xs);
+  --radius-sm: var(--cd-radius-sm);
+  --radius-md: var(--cd-radius-md);
+  --radius-lg: var(--cd-radius-lg);
+  --radius-xl: var(--cd-radius-xl);
+  --font-sans: var(--cd-font-sans);
+  --font-mono: var(--cd-font-mono);
 }
 
-body {
-  margin: 0;
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--cd-panel-bg-subtle);
+    color: var(--cd-color-text);
+    font: var(--cd-text-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: var(--cd-color-selected-bg);
+    color: var(--cd-color-selected-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cd-color-accent-strong);
+    outline-offset: 2px;
+  }
 }

@@ -3,6 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem("ateam.theme") || "light";
+          var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var theme = pref === "system" ? (dark ? "graphite" : "cream") : pref;
+          var isDark = theme === "dark" || theme === "ink" || theme === "graphite";
+          document.documentElement.dataset.theme = theme;
+          document.documentElement.classList.toggle("dark", isDark);
+          document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+        } catch (e) {}
+      })();
+    </script>
     <title>ATeam</title>
   </head>
   <body>
