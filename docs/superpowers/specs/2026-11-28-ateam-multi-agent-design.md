@@ -42,8 +42,10 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 | 层 | 选型 |
 |---|---|
 | 桌面壳 | Wails v3（锁定 v3.1.x） |
-| 后端 | Go 1.27+，`modernc.org/sqlite`（纯 Go），`log/slog` |
+| 后端 | Go 1.26+，`modernc.org/sqlite`（纯 Go），`log/slog` |
 | 前端 | React 19 + TypeScript + Vite + Tailwind CSS 4 |
+| 仓库结构 | pnpm workspace monorepo：`apps/desktop`（Wails + React）、`packages/shared`（共享 TS 类型） |
+| 代码检查 | ESLint 9 flat config + TypeScript strict |
 | 路由/状态 | React Router；zustand（UI/草稿）；TanStack Query（绑定数据缓存） |
 | 组件 | 自建组件 + Radix UI 原语 + lucide-react |
 | 聊天渲染 | react-markdown + remark-gfm + Shiki |

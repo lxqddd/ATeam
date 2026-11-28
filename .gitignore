@@ -1,0 +1,14 @@
+.DS_Store
+.task
+.wails
+/bin
+/desktop
+apps/desktop/bin
+node_modules
+**/node_modules
+**/dist
+*.log
+pnpm-debug.log*
+.env
+.env.local
+.env.*.local

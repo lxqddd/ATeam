@@ -18,6 +18,10 @@
 - 任何日志、错误、测试输出不得包含 API Key 明文。
 - 打包保持未签名；M0 只做本地 `wails3 build` 验证，不做发布。
 - 文本编码 UTF-8；Go 代码使用 `gofmt`；前端使用 Prettier 默认风格。
+- 仓库为 pnpm workspace monorepo：`apps/desktop`（Wails + React）、`packages/shared`（共享 TS 类型）；根目录 ESLint 9 flat config。
+- 所有 `frontend/` 路径均指 `apps/desktop/frontend/`；`main.go` 在 `apps/desktop/`，`go.mod` 在仓库根目录。
+
+> **结构更新（2026-11-28）**：按用户要求改为 pnpm workspace monorepo。脚手架与 Wails 项目在 `apps/desktop/`，共享 TS 包在 `packages/shared/`；`go.mod` 在仓库根目录；根目录使用 ESLint 9 flat config。下文未特别标注的 `frontend/` 均指 `apps/desktop/frontend/`。
 
 ## 后续里程碑（本计划之外）
 
@@ -31,11 +35,33 @@ M0 完成后，以下里程碑各自单独写计划；M0 的 Task 8 结束前先
 
 ```text
 ATeam/
-├── main.go
-├── go.mod
-├── wails.yaml
-├── Taskfile.yml
-├── build/                      # Wails 构建资源（由 CLI 生成）
+├── apps/
+│   └── desktop/
+│       ├── main.go
+│       ├── Taskfile.yml
+│       ├── build/                      # Wails 构建资源
+│       └── frontend/
+│           ├── package.json
+│           ├── vite.config.ts
+│           ├── vitest.config.ts
+│           ├── tsconfig.json
+│           ├── index.html
+│           ├── bindings/               # wails3 生成
+│           └── src/
+│               ├── main.tsx
+│               ├── App.tsx
+│               ├── routes.tsx
+│               ├── test-setup.ts
+│               ├── styles/{tokens.css,main.css}
+│               ├── lib/{theme.ts,theme.test.ts,api.ts,events.ts}
+│               ├── stores/{theme.ts,ui.ts}
+│               ├── components/shell/{AppShell.tsx,TitleBar.tsx,Rail.tsx,Panel.tsx,Workspace.tsx}
+│               └── pages/{agents,chat,models,settings}/*.tsx
+├── packages/
+│   └── shared/
+│       ├── package.json
+│       ├── tsconfig.json
+│       └── src/index.ts
 ├── cmd/fakepi/main.go          # 假 pi RPC 进程
 ├── internal/
 │   ├── app/{paths.go,logging.go,paths_test.go,logging_test.go}
@@ -43,23 +69,12 @@ ATeam/
 │   ├── store/{store.go,settings.go,migrations/0001_init.sql,store_test.go,settings_test.go}
 │   ├── pihost/{client.go,protocol.go,client_test.go}
 │   └── agent/{runner.go,runner_test.go}
-├── frontend/
-│   ├── package.json
-│   ├── vite.config.ts
-│   ├── vitest.config.ts
-│   ├── tsconfig.json
-│   ├── index.html
-│   ├── bindings/               # wails3 生成
-│   └── src/
-│       ├── main.tsx
-│       ├── App.tsx
-│       ├── routes.tsx
-│       ├── test-setup.ts
-│       ├── styles/{tokens.css,main.css}
-│       ├── lib/{theme.ts,theme.test.ts,api.ts,events.ts}
-│       ├── stores/{theme.ts,ui.ts}
-│       ├── components/shell/{AppShell.tsx,TitleBar.tsx,Rail.tsx,Panel.tsx,Workspace.tsx}
-│       └── pages/{agents,chat,models,settings}/*.tsx
+├── go.mod
+├── package.json
+├── pnpm-workspace.yaml
+├── eslint.config.mjs
+├── tsconfig.base.json
+├── LICENSE
 └── docs/
 ```
 
@@ -68,9 +83,9 @@ ATeam/
 ### Task 1: 初始化 Wails + React + Tailwind 工程
 
 **Files:**
-- Create: `go.mod`、`main.go`、`wails.yaml`、`Taskfile.yml`、`build/`、`frontend/`（由 `wails3 init` 生成后修改）
-- Modify: `frontend/package.json`、`frontend/vite.config.ts`、`frontend/tsconfig.json`、`frontend/index.html`、`frontend/src/main.tsx`
-- Test: `pnpm build`、`go build ./...`
+- Create: `go.mod`、`apps/desktop/main.go`、`apps/desktop/Taskfile.yml`、`apps/desktop/build/`、`apps/desktop/frontend/`、根目录 `package.json`、`pnpm-workspace.yaml`、`eslint.config.mjs`、`tsconfig.base.json`、`packages/shared/`、`LICENSE`
+- Modify: `apps/desktop/frontend/package.json`、`apps/desktop/frontend/vite.config.ts`、`apps/desktop/frontend/tsconfig.json`、`apps/desktop/frontend/index.html`、`apps/desktop/frontend/src/main.tsx`
+- Test: `pnpm lint`、`pnpm typecheck`、`cd apps/desktop && wails3 build`
 
 **Interfaces:**
 - Consumes: 无
@@ -85,24 +100,28 @@ wails3 version
 
 Expected: 输出版本号 `v3.1.0`（或 `3.1.0`）。
 
-- [ ] **Step 2: 在临时目录生成 React 模板并复制到仓库**
+- [ ] **Step 2: 在临时目录生成 React 模板并放入 monorepo**
 
 ```bash
 rm -rf /tmp/ateam-scaffold
 mkdir -p /tmp/ateam-scaffold
 (cd /tmp/ateam-scaffold && GOPROXY=https://goproxy.cn GOSUMDB=off wails3 init -n ATeam -t react -p main -mod github.com/lxqddd/ATeam -d . -skipgomodtidy)
-cp -R /tmp/ateam-scaffold/. /Volumes/Mac_External/work_spaces/ATeam/
+mkdir -p apps/desktop packages/shared
+cp -R /tmp/ateam-scaffold/ATeam/build apps/desktop/
+cp -R /tmp/ateam-scaffold/ATeam/frontend apps/desktop/
+cp /tmp/ateam-scaffold/ATeam/main.go apps/desktop/main.go
+cp /tmp/ateam-scaffold/ATeam/Taskfile.yml apps/desktop/Taskfile.yml
+cp /tmp/ateam-scaffold/ATeam/go.mod ./go.mod
+cp /tmp/ateam-scaffold/ATeam/go.sum ./go.sum
+cp /tmp/ateam-scaffold/ATeam/frontend/.npmrc .npmrc
+git show ui/nomi-alignment:LICENSE > LICENSE
 ```
 
-Expected: 仓库根目录出现 `main.go`、`go.mod`、`frontend/`；若 `build/` 缺失，执行：
-
-```bash
-wails3 generate build-assets
-```
+Expected: `apps/desktop/` 下出现 Wails 项目与 `frontend/`；仓库根目录出现 `go.mod`、`go.sum`、`.npmrc`、`LICENSE`。
 
 - [ ] **Step 3: 替换模板演示代码**
 
-`main.go`：
+`apps/desktop/main.go`：
 
 ```go
 package main
@@ -161,13 +180,19 @@ Expected: 输出包含 `Apache License` 与 `Version 2.0`。
 - [ ] **Step 4: 升级前端依赖并加入 Tailwind**
 
 ```bash
-cd frontend
-pnpm add react@^19 react-dom@^19 react-router-dom@^7 zustand@^5 @tanstack/react-query@^5 lucide-react
-pnpm add -D tailwindcss @tailwindcss/vite vitest jsdom @testing-library/react @testing-library/jest-dom @types/react@^19 @types/react-dom@^19
+cd apps/desktop/frontend
+pnpm add react@^19 react-dom@^19
+pnpm add -D tailwindcss @tailwindcss/vite @types/react@^19 @types/react-dom@^19
 pnpm add -D @vitejs/plugin-react@^6 typescript@^5.9 vite@^8
 ```
 
-Expected: `pnpm-lock.yaml` 生成，无 peer dependency 错误。
+在仓库根目录安装 ESLint 工具链：
+
+```bash
+pnpm add -Dw eslint@^9.39.0 @eslint/js@^9.39.0 typescript-eslint eslint-plugin-react eslint-plugin-react-hooks eslint-plugin-react-refresh globals typescript
+```
+
+Expected: `pnpm-lock.yaml` 生成，无 peer dependency 错误；ESLint 9 与 `eslint-plugin-react` 兼容。
 
 - [ ] **Step 5: 配置 Vite、Tailwind 与 Vitest**
 
@@ -245,17 +270,22 @@ export function App() {
 - [ ] **Step 6: 构建验证**
 
 ```bash
-cd frontend && pnpm build
-cd .. && GOPROXY=https://goproxy.cn GOSUMDB=off go mod tidy && go build ./...
+pnpm install
+pnpm lint
+pnpm typecheck
+pnpm build:frontend
+GOPROXY=https://goproxy.cn GOSUMDB=off go mod tidy
+GOPROXY=https://goproxy.cn GOSUMDB=off go build ./apps/desktop
+(cd apps/desktop && GOPROXY=https://goproxy.cn GOSUMDB=off wails3 build)
 ```
 
-Expected: `frontend/dist` 生成；`go build` 无错误。
+Expected: ESLint 与 TypeScript 通过；`apps/desktop/frontend/dist` 生成；`apps/desktop/bin/ateam` 生成。`go build ./...` 会误扫 `apps/desktop/build/ios` 的 Wails 平台辅助包，因此 Go 构建目标是 `./apps/desktop`。
 
 - [ ] **Step 7: 提交**
 
 ```bash
-git add go.mod go.sum main.go wails.yaml Taskfile.yml build frontend LICENSE
-git commit -m "chore: scaffold Wails v3 + React 19 + Tailwind 4"
+git add go.mod go.sum package.json pnpm-workspace.yaml pnpm-lock.yaml eslint.config.mjs tsconfig.base.json .npmrc .gitignore LICENSE apps packages
+git commit -m "chore: scaffold Wails v3 + React 19 + Tailwind 4 monorepo"
 ```
 
 ---
