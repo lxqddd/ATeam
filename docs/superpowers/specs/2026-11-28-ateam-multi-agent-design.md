@@ -100,12 +100,15 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 
 ```text
 <app>/pi/pi --mode rpc
+  --agent-dir <appData>/pi
   --provider <provider-key> --model <model-id> --thinking <level>
   --system-prompt <agent-persona>
   --no-context-files --no-extensions --no-skills --no-prompt-templates --no-themes
   [--tools read,grep,find,ls | --no-tools | <默认工具集>]
   [--session <path> | --session-dir <dir> --name <agent-name>]
 ```
+
+pi 1.7+ 支持 `--agent-dir`，优先使用它；也可以继续用 `PI_CODING_AGENT_DIR` 环境变量。
 
 进程环境：
 
@@ -225,6 +228,7 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 ### 4.6 故障、停止与回收
 
 - 停止单条消息：发送 `{"type":"abort"}`，3s 未退出则终止进程树，消息标记 `stopped`。
+- 完成判定以 `agent_settled` 为准；`agent_end` 只是一次低层运行结束，后面可能还有重试、压缩或队列消息。
 - 应用启动时，把上次遗留的 `streaming` 消息改为 `error`（“应用上次退出时中断”），保留已产出内容并可重试。
 - 进程异常退出：当前消息标记 `error`，保留已产出的部分内容；下一轮自动重启。
 - 应用退出：统一终止所有 pi 子进程。
@@ -516,12 +520,13 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 - 桌面通知、全局搜索。
 - 自动更新、签名、公证、跨平台真机验收。
 
-## 14. 待验证项（M0 完成）
+## 14. 验证结论（2026-11-28）
 
-1. pi 官方 standalone 二进制在 macOS arm64/x64 的可用性与体积；不可用则随包 Node 运行时的方案与体积评估。
-2. Wails v3 自定义资源处理器读取应用数据目录媒体文件的方式；兜底为绑定返回 data URL。
-3. pi RPC 在 `--session` 续接时对 `--system-prompt`、`--tools` 的应用行为；必要时改为每轮新会话 + 自管历史。
-4. `get_available_models` 对内置与自定义供应商的覆盖度与返回结构。
+- **pi 分发**：官方安装器基于 npm，不提供平台 standalone 安装产物；pi 1.7.0 包约 25MB，完整 `node_modules` 约 163MB。随包分发需要 Node + 裁剪依赖，或从 pi 源码构建 standalone（M1 继续评估）。
+- **Wails 媒体**：待 #50 验证。
+- **RPC 续接**：`--session` 续接、`--system-prompt`、`--tools` 均生效；`agent_settled` 是完成信号，`agent_end` 只是低层运行结束；pi 1.7+ 支持 `--agent-dir`。
+- **模型目录**：`get_available_models` 返回自定义 provider 的完整模型元数据。
+- 详细记录：`docs/spikes/2026-11-28-pi-runtime.md`。
 
 ## 15. 许可与致谢
 

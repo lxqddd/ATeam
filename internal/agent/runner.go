@@ -77,8 +77,10 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		return nil, false, fmt.Errorf("decode pi event: %w", err)
 	}
 	switch envelope.Type {
-	case "agent_settled", "agent_end":
+	case "agent_settled":
 		return nil, true, nil
+	case "agent_end":
+		return nil, false, nil
 	case "message_update":
 		if envelope.AssistantMessageEvent != nil &&
 			envelope.AssistantMessageEvent.Type == "text_delta" {
