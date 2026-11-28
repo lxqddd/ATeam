@@ -23,8 +23,8 @@
 
 M0 完成后，以下里程碑各自单独写计划；M0 的 Task 8 结束前先完成设计文档第 14 节的四项验证。
 
-- **M1 供应商与 Agent**：供应商 CRUD、预设目录、钥匙串、连接测试、模型拉取、`models.json` 生成；Agent CRUD、头像、模型与工具档位；对应页面。
-- **M2 团队会话**：Team/Conversation/Message 持久化；真实 pi RPC 会话续接；`@` 提及；主 Agent 路由与兜底；并行、停止、重试、队列；会话页与团队面板。
+- **M1 供应商与 Agent**：供应商 CRUD、预设目录、钥匙串、供应商级连通性测试（DeepSeek 优先）、模型拉取、`models.json` 生成；主 Agent 模型设置；Agent CRUD、头像、供应商→模型级联、工具档位；对应页面。
+- **M2 团队会话**：Team/Conversation/Message 持久化；真实 pi RPC 会话续接；`@` 提及；内置主 Agent 路由与兜底；并行、停止、重试、换人、软删除、队列、未读、四步引导；会话页与团队面板。
 - **M3 打磨**：图片主题；Markdown/代码/工具渲染；上下文占用；文案抽离；未签名打包。
 
 ## M0 结束时的文件结构
@@ -149,6 +149,15 @@ func main() {
 
 删除模板自带的 `greetservice.go` 及其测试（若存在），删除 `main.go` 中的 `time` 事件与 `GreetService` 引用。
 
+从旧仓库提取 Apache-2.0 许可证：
+
+```bash
+git show ui/nomi-alignment:LICENSE > LICENSE
+head -3 LICENSE
+```
+
+Expected: 输出包含 `Apache License` 与 `Version 2.0`。
+
 - [ ] **Step 4: 升级前端依赖并加入 Tailwind**
 
 ```bash
@@ -245,7 +254,7 @@ Expected: `frontend/dist` 生成；`go build` 无错误。
 - [ ] **Step 7: 提交**
 
 ```bash
-git add go.mod go.sum main.go wails.yaml Taskfile.yml build frontend
+git add go.mod go.sum main.go wails.yaml Taskfile.yml build frontend LICENSE
 git commit -m "chore: scaffold Wails v3 + React 19 + Tailwind 4"
 ```
 
@@ -1094,6 +1103,14 @@ func TestMigrateCreatesSchema(t *testing.T) {
 			t.Fatalf("missing table %s: %v", table, err)
 		}
 	}
+
+	var isSystem int
+	if err := db.QueryRow(`SELECT is_system FROM agents WHERE id='__lead__'`).Scan(&isSystem); err != nil {
+		t.Fatalf("missing seeded lead agent: %v", err)
+	}
+	if isSystem != 1 {
+		t.Fatalf("lead agent is_system = %d, want 1", isSystem)
+	}
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
@@ -1234,6 +1251,9 @@ CREATE TABLE providers (
   api_type TEXT NOT NULL DEFAULT 'openai-completions',
   env_var TEXT NOT NULL DEFAULT '',
   enabled INTEGER NOT NULL DEFAULT 1,
+  last_test_status TEXT NOT NULL DEFAULT '',
+  last_test_model TEXT NOT NULL DEFAULT '',
+  last_tested_at TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1250,7 +1270,6 @@ CREATE TABLE models (
   reasoning INTEGER NOT NULL DEFAULT 0,
   input_modalities TEXT NOT NULL DEFAULT '["text"]',
   cost_json TEXT NOT NULL DEFAULT '{}',
-  is_default INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1
 );
 
@@ -1267,6 +1286,7 @@ CREATE TABLE agents (
   thinking_level TEXT NOT NULL DEFAULT 'off',
   tools_level TEXT NOT NULL DEFAULT 'none' CHECK (tools_level IN ('none', 'readonly', 'full')),
   enabled INTEGER NOT NULL DEFAULT 1,
+  is_system INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1274,7 +1294,6 @@ CREATE TABLE agents (
 CREATE TABLE teams (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  lead_agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1292,6 +1311,7 @@ CREATE TABLE conversations (
   title TEXT NOT NULL,
   workspace_path TEXT NOT NULL DEFAULT '',
   archived INTEGER NOT NULL DEFAULT 0,
+  last_read_seq INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -1304,7 +1324,7 @@ CREATE TABLE messages (
   agent_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
   content_json TEXT NOT NULL DEFAULT '[]',
   content_text TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('pending', 'streaming', 'done', 'error', 'stopped')),
+  status TEXT NOT NULL DEFAULT 'done' CHECK (status IN ('pending', 'streaming', 'done', 'error', 'stopped', 'deleted')),
   route_json TEXT NOT NULL DEFAULT '',
   usage_json TEXT NOT NULL DEFAULT '',
   error TEXT NOT NULL DEFAULT '',
@@ -1326,6 +1346,14 @@ CREATE TABLE conversation_agent_state (
 CREATE TABLE app_settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
+);
+
+INSERT INTO agents (
+  id, name, avatar_path, role, description, system_prompt, model_id,
+  thinking_level, tools_level, enabled, is_system, created_at, updated_at
+) VALUES (
+  '__lead__', '主 Agent', '', 'lead', '内置主 Agent：负责路由与兜底',
+  '', NULL, 'off', 'none', 1, 1, datetime('now'), datetime('now')
 );
 ```
 
@@ -1425,12 +1453,18 @@ func TestSetThemeValidation(t *testing.T) {
 	if err := svc.SetTheme("not-a-theme"); err == nil {
 		t.Fatal("expected invalid theme error")
 	}
+	if err := svc.SetLeadModel("model-1"); err != nil {
+		t.Fatal(err)
+	}
 	settings, err := svc.GetSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if settings.Theme != "sunset" {
 		t.Fatalf("unexpected theme: %s", settings.Theme)
+	}
+	if settings.LeadModelID != "model-1" {
+		t.Fatalf("unexpected lead model: %s", settings.LeadModelID)
 	}
 }
 ```
@@ -1520,6 +1554,7 @@ type Settings struct {
 	Theme          string `json:"theme"`
 	Locale         string `json:"locale"`
 	BackgroundPath string `json:"backgroundPath"`
+	LeadModelID    string `json:"leadModelId"`
 	DataDir        string `json:"dataDir"`
 	Version        string `json:"version"`
 }
@@ -1550,6 +1585,7 @@ func (s *SettingsService) GetSettings() (Settings, error) {
 		Theme:          theme,
 		Locale:         locale,
 		BackgroundPath: values["backgroundPath"],
+		LeadModelID:    values["leadModelId"],
 		DataDir:        s.dataDir,
 		Version:        "0.1.0",
 	}, nil
@@ -1560,6 +1596,12 @@ func (s *SettingsService) SetTheme(pref string) error {
 		return fmt.Errorf("invalid theme preference: %s", pref)
 	}
 	return s.repo.Set("theme", pref)
+}
+
+// SetLeadModel stores the global lead model. M0 only persists the value;
+// M1 adds model existence and enabled checks once the models table is populated.
+func (s *SettingsService) SetLeadModel(modelID string) error {
+	return s.repo.Set("leadModelId", modelID)
 }
 ```
 
@@ -1656,6 +1698,7 @@ export type AppSettings = {
   theme: string;
   locale: string;
   backgroundPath: string;
+  leadModelId: string;
   dataDir: string;
   version: string;
 };
