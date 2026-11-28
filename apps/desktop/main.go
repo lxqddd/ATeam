@@ -3,7 +3,9 @@ package main
 import (
 	"embed"
 	"log"
+	"log/slog"
 
+	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -11,18 +13,32 @@ import (
 var assets embed.FS
 
 func main() {
-	app := application.New(application.Options{
+	dirs, err := app.EnsureDirs()
+	if err != nil {
+		log.Fatal(err)
+	}
+	logger, closeLog, err := app.NewLogger(dirs.Root)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer closeLog()
+	logger.Info("starting ATeam", "dataDir", dirs.Root)
+
+	wailsApp := application.New(application.Options{
 		Name:        "ATeam",
 		Description: "Local-first multi-agent collaboration workspace",
+		Logger:      logger,
+		LogLevel:    slog.LevelWarn,
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler:        application.AssetFileServerFS(assets),
+			DisableLogging: true,
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "ATeam",
 		Width:  1440,
 		Height: 900,
@@ -34,7 +50,7 @@ func main() {
 		},
 	})
 
-	if err := app.Run(); err != nil {
+	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)
 	}
 }
