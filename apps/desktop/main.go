@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"log/slog"
+	"os"
+	"path/filepath"
 
+	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/pihost"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -38,6 +43,19 @@ func main() {
 
 	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
 
+	// M0 uses the go-run fake agent; M2 replaces this with the bundled pi runtime.
+	chat := api.NewChatService(func(ctx context.Context) (*agent.Runner, func(), error) {
+		client, err := pihost.Start(ctx, pihost.Spec{
+			Bin:  "go",
+			Args: []string{"run", "./cmd/fakepi"},
+			Dir:  fakePiDir(),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return agent.NewRunner(client), func() { _ = client.Close() }, nil
+	})
+
 	wailsApp := application.New(application.Options{
 		Name:        "ATeam",
 		Description: "Local-first multi-agent collaboration workspace",
@@ -45,6 +63,7 @@ func main() {
 		LogLevel:    slog.LevelWarn,
 		Services: []application.Service{
 			application.NewService(settings),
+			application.NewService(chat),
 		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),
@@ -70,4 +89,15 @@ func main() {
 	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func fakePiDir() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	if filepath.Base(wd) == "desktop" && filepath.Base(filepath.Dir(wd)) == "apps" {
+		return filepath.Dir(filepath.Dir(wd))
+	}
+	return wd
 }
