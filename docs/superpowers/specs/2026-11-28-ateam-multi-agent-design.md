@@ -290,6 +290,8 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 
 目录内容：`ateam.db`、`pi/`（`models.json`、`sessions/`）、`avatars/`、`backgrounds/`、`secrets.json`（仅兜底时）。
 
+媒体路由：`/media/avatars/...` 与 `/media/backgrounds/...` 只读映射到对应目录，拒绝路径穿越；桌面 webview 与 server 模式共用。
+
 ## 6. 事件与绑定
 
 ### 6.1 事件（Go → React）
@@ -523,7 +525,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 ## 14. 验证结论（2026-11-28）
 
 - **pi 分发**：官方安装器基于 npm，不提供平台 standalone 安装产物；pi 1.7.0 包约 25MB，完整 `node_modules` 约 163MB。随包分发需要 Node + 裁剪依赖，或从 pi 源码构建 standalone（M1 继续评估）。
-- **Wails 媒体**：待 #50 验证。
+- **Wails 媒体**：已验证：`ServiceOptions{Route: "/media/avatars"}` 可挂载 `http.Handler`；server 模式请求返回 200/image/png，路径穿越被拒绝/重定向。桌面 webview 使用同一资源路由。
 - **RPC 续接**：`--session` 续接、`--system-prompt`、`--tools` 均生效；`agent_settled` 是完成信号，`agent_end` 只是低层运行结束；pi 1.7+ 支持 `--agent-dir`。
 - **模型目录**：`get_available_models` 返回自定义 provider 的完整模型元数据。
 - 详细记录：`docs/spikes/2026-11-28-pi-runtime.md`。

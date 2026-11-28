@@ -11,6 +11,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/media"
 	"github.com/lxqddd/ATeam/internal/pihost"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -49,6 +50,8 @@ func main() {
 	}
 
 	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
+	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
+	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
 	// M0 uses the go-run fake agent; M2 replaces this with the bundled pi runtime.
 	chat := api.NewChatService(messages, "__default__", func(ctx context.Context) (*agent.Runner, func(), error) {
@@ -71,6 +74,12 @@ func main() {
 		Services: []application.Service{
 			application.NewService(settings),
 			application.NewService(chat),
+			application.NewServiceWithOptions(avatars, application.ServiceOptions{
+				Route: "/media/avatars",
+			}),
+			application.NewServiceWithOptions(backgrounds, application.ServiceOptions{
+				Route: "/media/backgrounds",
+			}),
 		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),
