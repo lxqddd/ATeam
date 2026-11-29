@@ -1,6 +1,9 @@
 package api
 
-import "errors"
+import (
+	"encoding/json"
+	"errors"
+)
 
 var ErrNoModel = errors.New("no enabled model")
 
@@ -13,12 +16,12 @@ type ProviderTestResult struct {
 }
 
 type ModelInfo struct {
-	ID            string             `json:"id"`
-	Name          string             `json:"name"`
-	Provider      string             `json:"provider"`
-	ContextWindow int                `json:"contextWindow"`
-	MaxTokens     int                `json:"maxTokens"`
-	Reasoning     bool               `json:"reasoning"`
-	Input         []string           `json:"input"`
-	Cost          map[string]float64 `json:"cost"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Provider      string          `json:"provider"`
+	ContextWindow int             `json:"contextWindow"`
+	MaxTokens     int             `json:"maxTokens"`
+	Reasoning     bool            `json:"reasoning"`
+	Input         []string        `json:"input"`
+	Cost          json.RawMessage `json:"cost"`
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lxqddd/ATeam/internal/store"
@@ -34,7 +35,9 @@ func TestBuildModelsFile(t *testing.T) {
 	models := map[string][]store.Model{
 		"p2": {{
 			ID: "m1", ProviderID: "p2", ModelKey: "qwen-max", DisplayName: "Qwen Max",
-			ContextWindow: 131072, MaxTokens: 8192, InputModalities: `["text"]`, Enabled: true,
+			ContextWindow: 131072, MaxTokens: 8192, InputModalities: `["text"]`,
+			CostJSON: `{"input":1,"tiers":[{"inputTokensAbove":1000,"input":2}]}`,
+			Enabled:  true,
 		}},
 		"p3": {{
 			ID: "m2", ProviderID: "p3", ModelKey: "llama3.1:8b", DisplayName: "Llama",
@@ -65,6 +68,9 @@ func TestBuildModelsFile(t *testing.T) {
 	}
 	if len(bailian.Models) != 1 || bailian.Models[0].ID != "qwen-max" {
 		t.Fatalf("unexpected models: %#v", bailian.Models)
+	}
+	if !strings.Contains(string(bailian.Models[0].Cost), "tiers") {
+		t.Fatalf("tiered cost not preserved: %s", bailian.Models[0].Cost)
 	}
 
 	ollama, ok := file.Providers["ollama"]

@@ -425,7 +425,10 @@ func (s *ProviderService) FetchModels(id string) ([]store.Model, error) {
 			input = []string{"text"}
 		}
 		inputJSON, _ := json.Marshal(input)
-		costJSON, _ := json.Marshal(info.Cost)
+		costJSON := info.Cost
+		if len(costJSON) == 0 || string(costJSON) == "null" {
+			costJSON = json.RawMessage("{}")
+		}
 		name := info.Name
 		if name == "" {
 			name = info.ID

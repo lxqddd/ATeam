@@ -10,13 +10,13 @@ import (
 )
 
 type ModelEntry struct {
-	ID            string             `json:"id"`
-	Name          string             `json:"name,omitempty"`
-	Reasoning     bool               `json:"reasoning,omitempty"`
-	Input         []string           `json:"input,omitempty"`
-	ContextWindow int                `json:"contextWindow,omitempty"`
-	MaxTokens     int                `json:"maxTokens,omitempty"`
-	Cost          map[string]float64 `json:"cost,omitempty"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name,omitempty"`
+	Reasoning     bool            `json:"reasoning,omitempty"`
+	Input         []string        `json:"input,omitempty"`
+	ContextWindow int             `json:"contextWindow,omitempty"`
+	MaxTokens     int             `json:"maxTokens,omitempty"`
+	Cost          json.RawMessage `json:"cost,omitempty"`
 }
 
 type ProviderEntry struct {
@@ -129,9 +129,10 @@ func toModelEntry(model store.Model) (ModelEntry, error) {
 		}
 	}
 	if model.CostJSON != "" && model.CostJSON != "{}" {
-		if err := json.Unmarshal([]byte(model.CostJSON), &entry.Cost); err != nil {
-			return ModelEntry{}, err
+		if !json.Valid([]byte(model.CostJSON)) {
+			return ModelEntry{}, fmt.Errorf("invalid cost JSON")
 		}
+		entry.Cost = json.RawMessage(model.CostJSON)
 	}
 	return entry, nil
 }
