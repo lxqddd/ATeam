@@ -15,7 +15,9 @@ type Message struct {
 	Role           string `json:"role"`
 	AgentID        string `json:"agentId,omitempty"`
 	Content        string `json:"content"`
+	ContentJSON    string `json:"contentJson,omitempty"`
 	Status         string `json:"status"`
+	RouteJSON      string `json:"routeJson,omitempty"`
 	Error          string `json:"error,omitempty"`
 	CreatedAt      string `json:"createdAt"`
 	UpdatedAt      string `json:"updatedAt"`
@@ -72,15 +74,16 @@ func (r *MessageRepo) Create(
 
 	return Message{
 		ID: id, ConversationID: conversationID, Seq: seq, Role: role,
-		AgentID: agentID, Content: content, Status: status,
-		CreatedAt: now, UpdatedAt: now,
+		AgentID: agentID, Content: content, ContentJSON: contentJSON,
+		Status: status, CreatedAt: now, UpdatedAt: now,
 	}, nil
 }
 
 func (r *MessageRepo) List(conversationID string) ([]Message, error) {
 	rows, err := r.db.Query(
 		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
-		        content_text, status, error, created_at, updated_at
+		        content_text, COALESCE(content_json,'[]'), status,
+		        COALESCE(route_json,''), error, created_at, updated_at
 		 FROM messages
 		 WHERE conversation_id=? AND status <> 'deleted'
 		 ORDER BY seq ASC`,
@@ -96,7 +99,8 @@ func (r *MessageRepo) List(conversationID string) ([]Message, error) {
 		var message Message
 		if err := rows.Scan(
 			&message.ID, &message.ConversationID, &message.Seq, &message.Role,
-			&message.AgentID, &message.Content, &message.Status, &message.Error,
+			&message.AgentID, &message.Content, &message.ContentJSON,
+			&message.Status, &message.RouteJSON, &message.Error,
 			&message.CreatedAt, &message.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -111,7 +115,13 @@ func (r *MessageRepo) Update(id, content, status, errText string) error {
 	if err != nil {
 		return err
 	}
-	_, err = r.db.Exec(
+	return r.UpdateParts(id, content, contentJSON, status, errText)
+}
+
+func (r *MessageRepo) UpdateParts(
+	id, content, contentJSON, status, errText string,
+) error {
+	_, err := r.db.Exec(
 		`UPDATE messages
 		 SET content_json=?, content_text=?, status=?, error=?, updated_at=?
 		 WHERE id=?`,
@@ -125,6 +135,28 @@ func (r *MessageRepo) SoftDelete(id string) error {
 	_, err := r.db.Exec(
 		`UPDATE messages SET status='deleted', updated_at=? WHERE id=?`,
 		time.Now().UTC().Format(time.RFC3339), id,
+	)
+	return err
+}
+
+func (r *MessageRepo) LastAgentID(conversationID string) (string, error) {
+	var agentID string
+	err := r.db.QueryRow(
+		`SELECT COALESCE(agent_id,'') FROM messages
+		 WHERE conversation_id=? AND role='agent' AND status <> 'deleted'
+		 ORDER BY seq DESC LIMIT 1`,
+		conversationID,
+	).Scan(&agentID)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return agentID, err
+}
+
+func (r *MessageRepo) SetRoute(id, routeJSON string) error {
+	_, err := r.db.Exec(
+		`UPDATE messages SET route_json=?, updated_at=? WHERE id=?`,
+		routeJSON, time.Now().UTC().Format(time.RFC3339), id,
 	)
 	return err
 }

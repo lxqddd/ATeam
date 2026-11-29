@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +34,28 @@ func TestRunnerEmitsTextDeltas(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "Hello " || got[1] != "world" {
 		t.Fatalf("unexpected deltas: %#v", got)
+	}
+}
+
+func TestRunnerEmitsToolCalls(t *testing.T) {
+	events := make(chan json.RawMessage, 2)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{"path":"a.go"}}}}`)
+	events <- json.RawMessage(`{"type":"agent_settled"}`)
+	close(events)
+
+	runner := NewRunner(&fakeClient{events: events})
+	var calls []ToolCall
+	err := runner.Run(context.Background(), "hi", func(event StreamEvent) {
+		if event.Kind == KindToolCall && event.ToolCall != nil {
+			calls = append(calls, *event.ToolCall)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 || calls[0].Name != "read" ||
+		!strings.Contains(calls[0].Arguments, `"path":"a.go"`) {
+		t.Fatalf("unexpected tool calls: %#v", calls)
 	}
 }
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -213,6 +214,94 @@ func (r *ProviderRepo) ListModels(providerID string) ([]Model, error) {
 func (r *ProviderRepo) DeleteModel(id string) error {
 	_, err := r.db.Exec(`DELETE FROM models WHERE id=?`, id)
 	return err
+}
+
+func (r *ProviderRepo) GetModel(id string) (Model, error) {
+	row := r.db.QueryRow(
+		`SELECT id, provider_id, model_key, display_name, context_window,
+		        max_tokens, reasoning, input_modalities, cost_json, enabled
+		 FROM models WHERE id=?`,
+		id,
+	)
+	return scanModel(row)
+}
+
+func (r *ProviderRepo) DisableMissingModels(providerID string, keepKeys []string) error {
+	if len(keepKeys) == 0 {
+		_, err := r.db.Exec(`UPDATE models SET enabled=0 WHERE provider_id=?`, providerID)
+		return err
+	}
+	placeholders := make([]string, len(keepKeys))
+	args := make([]any, 0, len(keepKeys)+1)
+	args = append(args, providerID)
+	for i, key := range keepKeys {
+		placeholders[i] = "?"
+		args = append(args, key)
+	}
+	_, err := r.db.Exec(
+		`UPDATE models SET enabled=0
+		 WHERE provider_id=? AND model_key NOT IN (`+strings.Join(placeholders, ",")+`)`,
+		args...,
+	)
+	return err
+}
+
+func (r *ProviderRepo) ReferencingAgents(providerID string) ([]string, error) {
+	rows, err := r.db.Query(
+		`SELECT a.name FROM agents a
+		 JOIN models m ON a.model_id=m.id
+		 WHERE m.provider_id=? ORDER BY a.name`,
+		providerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanNames(rows)
+}
+
+func (r *ProviderRepo) ReferencingAgentsForModel(modelID string) ([]string, error) {
+	rows, err := r.db.Query(
+		`SELECT name FROM agents WHERE model_id=? ORDER BY name`, modelID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanNames(rows)
+}
+
+func (r *ProviderRepo) LeadModelUsesProvider(providerID string) (bool, error) {
+	var leadModelID string
+	err := r.db.QueryRow(
+		`SELECT value FROM app_settings WHERE key='leadModelId'`,
+	).Scan(&leadModelID)
+	if err == sql.ErrNoRows || leadModelID == "" {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var count int
+	if err := r.db.QueryRow(
+		`SELECT COUNT(*) FROM models WHERE id=? AND provider_id=?`,
+		leadModelID, providerID,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+func scanNames(rows *sql.Rows) ([]string, error) {
+	names := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	return names, rows.Err()
 }
 
 func (r *ProviderRepo) SetModelEnabled(id string, enabled bool) error {

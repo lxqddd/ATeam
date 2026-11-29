@@ -56,3 +56,32 @@ func (r *SessionStateRepo) Touch(conversationID, agentID string) error {
 	)
 	return err
 }
+
+func (r *SessionStateRepo) Cursor(conversationID, agentID string) (int64, error) {
+	var seq int64
+	err := r.db.QueryRow(
+		`SELECT last_delivered_seq FROM conversation_agent_state
+		 WHERE conversation_id=? AND agent_id=?`,
+		conversationID, agentID,
+	).Scan(&seq)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return seq, nil
+}
+
+func (r *SessionStateRepo) SetCursor(conversationID, agentID string, seq int64) error {
+	_, err := r.db.Exec(
+		`INSERT INTO conversation_agent_state (
+			conversation_id, agent_id, pi_session_path, last_delivered_seq, last_active_at
+		) VALUES (?, ?, '', ?, ?)
+		ON CONFLICT(conversation_id, agent_id) DO UPDATE SET
+			last_delivered_seq=excluded.last_delivered_seq,
+			last_active_at=excluded.last_active_at`,
+		conversationID, agentID, seq, time.Now().UTC().Format(time.RFC3339),
+	)
+	return err
+}

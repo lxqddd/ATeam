@@ -20,6 +20,7 @@ export type {
     AgentInput,
     ConversationView,
     Message,
+    MessageRoute,
     ModelInput,
     ProviderInput,
     ProviderTestResult,

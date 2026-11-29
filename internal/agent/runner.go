@@ -10,14 +10,22 @@ type StreamKind string
 
 const (
 	KindTextDelta StreamKind = "text_delta"
+	KindToolCall  StreamKind = "tool_call"
 	KindDone      StreamKind = "done"
 	KindError     StreamKind = "error"
 )
 
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
 type StreamEvent struct {
-	Kind  StreamKind
-	Delta string
-	Err   error
+	Kind     StreamKind
+	Delta    string
+	ToolCall *ToolCall
+	Err      error
 }
 
 type Client interface {
@@ -71,6 +79,11 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		AssistantMessageEvent *struct {
 			Type  string `json:"type"`
 			Delta string `json:"delta"`
+			Tool  *struct {
+				ID        string          `json:"id"`
+				Name      string          `json:"name"`
+				Arguments json.RawMessage `json:"arguments"`
+			} `json:"toolCall"`
 		} `json:"assistantMessageEvent"`
 	}
 	if err := json.Unmarshal(raw, &envelope); err != nil {
@@ -82,12 +95,22 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 	case "agent_end":
 		return nil, false, nil
 	case "message_update":
-		if envelope.AssistantMessageEvent != nil &&
-			envelope.AssistantMessageEvent.Type == "text_delta" {
-			return &StreamEvent{
-				Kind:  KindTextDelta,
-				Delta: envelope.AssistantMessageEvent.Delta,
-			}, false, nil
+		event := envelope.AssistantMessageEvent
+		if event == nil {
+			return nil, false, nil
+		}
+		switch event.Type {
+		case "text_delta":
+			return &StreamEvent{Kind: KindTextDelta, Delta: event.Delta}, false, nil
+		case "toolcall_end":
+			if event.Tool == nil || event.Tool.Name == "" {
+				return nil, false, nil
+			}
+			return &StreamEvent{Kind: KindToolCall, ToolCall: &ToolCall{
+				ID:        event.Tool.ID,
+				Name:      event.Tool.Name,
+				Arguments: string(event.Tool.Arguments),
+			}}, false, nil
 		}
 	}
 	return nil, false, nil

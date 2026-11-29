@@ -82,6 +82,58 @@ func (r *PiRuntime) Runner(
 	return agent.NewRunner(client), func() { _ = client.Close() }, nil
 }
 
+func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
+	modelID, ok, err := r.settings.Get("leadModelId")
+	if err != nil {
+		return "", err
+	}
+	if !ok || strings.TrimSpace(modelID) == "" {
+		return "", fmt.Errorf("lead model is not configured")
+	}
+	model, err := r.providers.GetModel(modelID)
+	if err != nil {
+		return "", fmt.Errorf("lead model not found: %s", modelID)
+	}
+	if !model.Enabled {
+		return "", fmt.Errorf("lead model is disabled: %s", model.ModelKey)
+	}
+	provider, err := r.providers.GetProvider(model.ProviderID)
+	if err != nil {
+		return "", fmt.Errorf("lead provider not found: %s", model.ModelKey)
+	}
+	if !provider.Enabled {
+		return "", fmt.Errorf("lead provider is disabled: %s", provider.Name)
+	}
+	providerRows, err := r.providers.ListProviders()
+	if err != nil {
+		return "", err
+	}
+	env, err := providercfg.EnvFor(providerRows, r.secrets)
+	if err != nil {
+		return "", err
+	}
+
+	client, err := startPi(
+		ctx, r.dirs.Pi, provider.ProviderKey, model.ModelKey,
+		leadSystemPrompt, env,
+	)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+
+	var reply strings.Builder
+	err = agent.NewRunner(client).Run(ctx, prompt, func(event agent.StreamEvent) {
+		if event.Kind == agent.KindTextDelta {
+			reply.WriteString(event.Delta)
+		}
+	})
+	if err != nil {
+		return "", err
+	}
+	return reply.String(), nil
+}
+
 func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, error) {
 	agentRow, err := r.agents.Get(agentID)
 	if err != nil {

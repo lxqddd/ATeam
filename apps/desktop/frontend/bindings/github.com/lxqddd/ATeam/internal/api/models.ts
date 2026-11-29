@@ -30,10 +30,20 @@ export interface Message {
     "role": string;
     "agentId"?: string;
     "content": string;
+    "contentJson"?: string;
     "status": string;
     "error"?: string;
     "seq": number;
+    "route"?: MessageRoute | null;
     "createdAt": string;
+}
+
+export interface MessageRoute {
+    "action": string;
+    "targets"?: string[] | null;
+    "reason"?: string;
+    "fallback"?: boolean;
+    "error"?: string;
 }
 
 export interface ModelInput {

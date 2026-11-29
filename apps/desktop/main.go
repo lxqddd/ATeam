@@ -91,9 +91,37 @@ func main() {
 		}
 		return "", fmt.Errorf("no agent or lead model configured")
 	}
-	chat := api.NewChatService(
-		messages, conversationRepo, "__default__", responder, piRuntime.Runner,
-	)
+	membersFor := func(conversationID string) ([]store.Agent, error) {
+		conversation, err := conversationRepo.Get(conversationID)
+		if err != nil {
+			return nil, err
+		}
+		team, err := teamRepo.Get(conversation.TeamID)
+		if err != nil {
+			return nil, err
+		}
+		members := make([]store.Agent, 0, len(team.MemberIDs)+1)
+		if lead, err := agentRepo.Get("__lead__"); err == nil {
+			members = append(members, lead)
+		}
+		for _, memberID := range team.MemberIDs {
+			if member, err := agentRepo.Get(memberID); err == nil {
+				members = append(members, member)
+			}
+		}
+		return members, nil
+	}
+	chat := api.NewChatService(api.ChatOptions{
+		Messages:       messages,
+		Conversations:  conversationRepo,
+		ConversationID: "__default__",
+		Responder:      responder,
+		NewRunner:      piRuntime.Runner,
+		Members:        membersFor,
+		Router:         piRuntime.Route,
+		Cursor:         sessionState.Cursor,
+		Advance:        sessionState.SetCursor,
+	})
 
 	wailsApp := application.New(application.Options{
 		Name:        "ATeam",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -34,13 +35,13 @@ func newTestChatService(
 		t.Fatal(err)
 	}
 	responder := func(string) (string, error) { return "__lead__", nil }
-	return NewChatService(
-		store.NewMessageRepo(db),
-		store.NewConversationRepo(db),
-		"__default__",
-		responder,
-		newRunner,
-	)
+	return NewChatService(ChatOptions{
+		Messages:       store.NewMessageRepo(db),
+		Conversations:  store.NewConversationRepo(db),
+		ConversationID: "__default__",
+		Responder:      responder,
+		NewRunner:      newRunner,
+	})
 }
 
 func immediateRunner(text string) func(context.Context, string, string) (*agent.Runner, func(), error) {
@@ -179,6 +180,43 @@ func TestSendMessageSetsConversationTitle(t *testing.T) {
 	}
 	if conversation.Title != "hello title" {
 		t.Fatalf("unexpected title: %q", conversation.Title)
+	}
+}
+
+func TestSendMessagePersistsToolCalls(t *testing.T) {
+	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, 3)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{"path":"a.go"}}}}`)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"done"}}`)
+		events <- json.RawMessage(`{"type":"agent_settled"}`)
+		close(events)
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	})
+	done := make(chan struct{})
+	svc.emitFn = func(_ string, data any) {
+		if message, ok := data.(Message); ok &&
+			message.Role == "agent" && message.Status == "done" {
+			close(done)
+		}
+	}
+
+	if _, err := svc.SendMessage("hello"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout")
+	}
+	messages, err := svc.GetMessages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	contentJSON := messages[1].ContentJSON
+	if !strings.Contains(contentJSON, `"type":"toolCall"`) ||
+		!strings.Contains(contentJSON, `"name":"read"`) ||
+		!strings.Contains(contentJSON, `"path":"a.go"`) {
+		t.Fatalf("tool call not persisted: %s", contentJSON)
 	}
 }
 
