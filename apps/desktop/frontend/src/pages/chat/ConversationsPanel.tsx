@@ -6,23 +6,12 @@ import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal
 import type { ConversationView } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import type { Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { onMessageCreated } from "../../lib/events";
+import { formatRelativeTime } from "../../lib/format";
+import { useI18n } from "../../lib/useI18n";
 import { useUiStore } from "../../stores/ui";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function relativeTime(value: string): string {
-  const time = Date.parse(value);
-  if (Number.isNaN(time)) return "";
-  const minutes = Math.max(0, Math.round((Date.now() - time) / 60000));
-  if (minutes < 1) return "刚刚";
-  if (minutes < 60) return `${minutes} 分钟前`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days} 天前`;
-  return new Date(time).toLocaleDateString();
 }
 
 function TeamBadge({ name }: { name: string }) {
@@ -34,6 +23,7 @@ function TeamBadge({ name }: { name: string }) {
 }
 
 export function ConversationsPanel() {
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
   const pathname = useLocation().pathname;
   const sidebarVersion = useUiStore((s) => s.sidebarVersion);
@@ -110,7 +100,13 @@ export function ConversationsPanel() {
   }
 
   async function remove(conversation: ConversationView) {
-    if (!window.confirm(`删除会话「${conversation.title || "新会话"}」？`)) {
+    if (
+      !window.confirm(
+        t("panel.deleteConfirm", {
+          title: conversation.title || t("panel.untitled"),
+        }),
+      )
+    ) {
       return;
     }
     setBusyID(conversation.id);
@@ -138,12 +134,12 @@ export function ConversationsPanel() {
           onClick={() => openSetupDialog("conversation")}
         >
           <Plus size={13} />
-          新建会话
+          {t("panel.newConversation")}
         </button>
         <button
           type="button"
-          aria-label="管理团队"
-          title="管理团队"
+          aria-label={t("panel.manageTeams")}
+          title={t("panel.manageTeams")}
           className="grid size-7 place-items-center rounded-md border border-line text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
           onClick={() => openSetupDialog("teams")}
         >
@@ -160,17 +156,17 @@ export function ConversationsPanel() {
       <div className="space-y-0.5">
         {loading && conversations.length === 0 && (
           <p className="px-2 py-3 text-center text-[11px] text-ink-subtle">
-            加载中…
+            {t("common.loading")}
           </p>
         )}
         {!loading && conversations.length === 0 && (
           <div className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-ink-subtle">
-            还没有会话
+            {t("panel.empty")}
           </div>
         )}
         {conversations.map((conversation) => {
           const active = pathname === `/chat/${conversation.id}`;
-          const teamName = teams[conversation.teamId]?.name ?? "团队";
+          const teamName = teams[conversation.teamId]?.name ?? t("panel.teamFallback");
           return (
             <div
               key={conversation.id}
@@ -187,15 +183,16 @@ export function ConversationsPanel() {
                 <TeamBadge name={teamName} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12px] text-ink">
-                    {conversation.title || "新会话"}
+                    {conversation.title || t("panel.untitled")}
                     {conversation.archived && (
                       <span className="ml-1 text-[10px] text-ink-subtle">
-                        已归档
+                        {t("panel.archived")}
                       </span>
                     )}
                   </span>
                   <span className="block truncate text-[10px] text-ink-subtle">
-                    {teamName} · {relativeTime(conversation.updatedAt)}
+                    {teamName} ·{" "}
+                    {formatRelativeTime(conversation.updatedAt, locale, t)}
                   </span>
                 </span>
                 {conversation.unread > 0 && (
@@ -207,8 +204,16 @@ export function ConversationsPanel() {
               <div className="flex opacity-0 transition-opacity group-hover:opacity-100">
                 <button
                   type="button"
-                  aria-label={conversation.archived ? "取消归档" : "归档会话"}
-                  title={conversation.archived ? "取消归档" : "归档会话"}
+                  aria-label={
+                    conversation.archived
+                      ? t("panel.unarchive")
+                      : t("panel.archive")
+                  }
+                  title={
+                    conversation.archived
+                      ? t("panel.unarchive")
+                      : t("panel.archive")
+                  }
                   disabled={busyID === conversation.id}
                   className="grid size-6 place-items-center rounded text-ink-subtle hover:text-ink"
                   onClick={() => void toggleArchived(conversation)}
@@ -221,8 +226,8 @@ export function ConversationsPanel() {
                 </button>
                 <button
                   type="button"
-                  aria-label="删除会话"
-                  title="删除会话"
+                  aria-label={t("panel.delete")}
+                  title={t("panel.delete")}
                   disabled={busyID === conversation.id}
                   className="grid size-6 place-items-center rounded text-ink-subtle hover:text-danger"
                   onClick={() => void remove(conversation)}
@@ -240,7 +245,7 @@ export function ConversationsPanel() {
         className="mt-2 w-full rounded-md px-2 py-1 text-left text-[11px] text-ink-subtle hover:bg-[var(--cd-color-nav-bg)]"
         onClick={() => setShowArchived((current) => !current)}
       >
-        {showArchived ? "隐藏已归档" : "显示已归档"}
+        {showArchived ? t("panel.hideArchived") : t("panel.showArchived")}
       </button>
     </div>
   );

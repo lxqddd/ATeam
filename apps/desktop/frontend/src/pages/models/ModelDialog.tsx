@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 import type { Provider } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import type { ModelInput } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 
@@ -14,6 +15,7 @@ export function ModelDialog({
   onSave: (input: ModelInput) => Promise<void>;
   busy: boolean;
 }) {
+  const { t } = useI18n();
   const [modelKey, setModelKey] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [contextWindow, setContextWindow] = useState("128000");
@@ -42,10 +44,10 @@ export function ModelDialog({
   }
 
   return (
-    <Modal title={`为 ${provider.name} 添加模型`} onClose={onClose}>
+    <Modal title={t("models.modelDialog.title", { name: provider.name })} onClose={onClose}>
       <div className="space-y-3">
         <label className="block text-[12px] text-ink-muted">
-          模型 ID
+          {t("models.modelDialog.key")}
           <input
             className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-[12px] text-ink"
             value={modelKey}
@@ -55,7 +57,7 @@ export function ModelDialog({
           />
         </label>
         <label className="block text-[12px] text-ink-muted">
-          显示名称
+          {t("models.modelDialog.display")}
           <input
             className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
             value={displayName}
@@ -65,7 +67,7 @@ export function ModelDialog({
         </label>
         <div className="grid grid-cols-2 gap-3">
           <label className="block text-[12px] text-ink-muted">
-            上下文窗口
+            {t("models.modelDialog.context")}
             <input
               type="number"
               className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
@@ -74,7 +76,7 @@ export function ModelDialog({
             />
           </label>
           <label className="block text-[12px] text-ink-muted">
-            最大输出
+            {t("models.modelDialog.max")}
             <input
               type="number"
               className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
@@ -89,7 +91,7 @@ export function ModelDialog({
             checked={reasoning}
             onChange={(event) => setReasoning(event.target.checked)}
           />
-          支持推理
+          {t("models.modelDialog.reasoning")}
         </label>
         {error && <p className="text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
@@ -98,7 +100,7 @@ export function ModelDialog({
             className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted"
             onClick={onClose}
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -106,7 +108,7 @@ export function ModelDialog({
             className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
             onClick={() => void submit()}
           >
-            保存
+            {t("common.save")}
           </button>
         </div>
       </div>

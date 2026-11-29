@@ -8,11 +8,12 @@ import {
 } from "lucide-react";
 import type { Agent } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import type { Model } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
+import { useI18n } from "../../lib/useI18n";
 
 const TOOL_LABELS: Record<string, string> = {
-  none: "工具关闭",
-  readonly: "只读工具",
-  full: "完整工具",
+  none: "agents.tools.none",
+  readonly: "agents.tools.readonly",
+  full: "agents.tools.full",
 };
 
 function IconButton({
@@ -66,6 +67,7 @@ export function AgentCard({
   onPickAvatar: () => void;
   onClearAvatar: () => void;
 }) {
+  const { t } = useI18n();
   const initial = agent.name.slice(0, 1).toUpperCase();
 
   return (
@@ -94,32 +96,36 @@ export function AgentCard({
             )}
             {!agent.enabled && (
               <span className="rounded-full bg-[var(--cd-color-warning-soft)] px-2 py-0.5 text-[11px] text-[var(--cd-color-warning)]">
-                已停用
+                {t("common.disabled")}
               </span>
             )}
           </div>
           <p className="mt-1 line-clamp-2 text-[12px] text-ink-muted">
-            {agent.description || "未填写简介"}
+            {agent.description || t("agents.noDescription")}
           </p>
           <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-ink-subtle">
-            <span>{model ? model.displayName || model.modelKey : "未配置模型"}</span>
+            <span>{model ? model.displayName || model.modelKey : t("agents.noModel")}</span>
             <span>·</span>
-            <span>{TOOL_LABELS[agent.toolsLevel] ?? agent.toolsLevel}</span>
+            <span>
+              {TOOL_LABELS[agent.toolsLevel]
+                ? t(TOOL_LABELS[agent.toolsLevel])
+                : agent.toolsLevel}
+            </span>
             <span>·</span>
-            <span>思考 {agent.thinkingLevel}</span>
+            <span>{t("agents.thinking", { level: agent.thinkingLevel })}</span>
           </div>
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-end gap-1">
-        <IconButton label="设置头像" icon={ImagePlus} onClick={onPickAvatar} disabled={busy} />
+        <IconButton label={t("agents.setAvatar")} icon={ImagePlus} onClick={onPickAvatar} disabled={busy} />
         {agent.avatarPath && (
-          <IconButton label="清除头像" icon={X} onClick={onClearAvatar} disabled={busy} />
+          <IconButton label={t("agents.clearAvatar")} icon={X} onClick={onClearAvatar} disabled={busy} />
         )}
-        <IconButton label="编辑 Agent" icon={Pencil} onClick={onEdit} disabled={busy} />
-        <IconButton label="复制 Agent" icon={Copy} onClick={onDuplicate} disabled={busy} />
+        <IconButton label={t("agents.edit")} icon={Pencil} onClick={onEdit} disabled={busy} />
+        <IconButton label={t("agents.duplicate")} icon={Copy} onClick={onDuplicate} disabled={busy} />
         <IconButton
-          label="删除 Agent"
+          label={t("agents.delete")}
           icon={Trash2}
           onClick={onDelete}
           disabled={busy}
@@ -131,7 +137,7 @@ export function AgentCard({
           onClick={onToggle}
           disabled={busy}
         >
-          {agent.enabled ? "停用" : "启用"}
+          {agent.enabled ? t("common.disable") : t("common.enable")}
         </button>
       </div>
     </article>

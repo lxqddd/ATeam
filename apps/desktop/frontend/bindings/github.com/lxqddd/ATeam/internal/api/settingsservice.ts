@@ -17,6 +17,10 @@ export function SetLeadModel(modelID: string): $CancellablePromise<void> {
     return $Call.ByID(3447616264, modelID);
 }
 
+export function SetLocale(locale: string): $CancellablePromise<void> {
+    return $Call.ByID(2306668587, locale);
+}
+
 export function SetTheme(pref: string): $CancellablePromise<void> {
     return $Call.ByID(73661726, pref);
 }

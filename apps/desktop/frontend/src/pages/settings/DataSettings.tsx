@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { FolderOpen, Package, Stethoscope } from "lucide-react";
 import * as DataService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/dataservice";
+import { useI18n } from "../../lib/useI18n";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
 export function DataSettings() {
+  const { t } = useI18n();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -17,7 +19,7 @@ export function DataSettings() {
     setNotice("");
     try {
       const result = await task();
-      if (result) setNotice(`已导出到 ${result}`);
+      if (result) setNotice(t("data.exported", { path: result }));
     } catch (cause) {
       setError(errorText(cause));
     } finally {
@@ -51,7 +53,7 @@ export function DataSettings() {
           }}
         >
           <FolderOpen size={13} />
-          打开数据目录
+          {t("data.open")}
         </button>
         <button
           type="button"
@@ -60,7 +62,7 @@ export function DataSettings() {
           onClick={() => void run("export", () => DataService.ExportData())}
         >
           <Package size={13} />
-          {busy === "export" ? "导出中…" : "导出全部数据"}
+          {busy === "export" ? t("data.exporting") : t("data.export")}
         </button>
         <button
           type="button"
@@ -71,12 +73,11 @@ export function DataSettings() {
           }
         >
           <Stethoscope size={13} />
-          {busy === "diagnostics" ? "生成中…" : "导出诊断包"}
+          {busy === "diagnostics" ? t("data.generating") : t("data.diagnostics")}
         </button>
       </div>
       <p className="text-[11px] text-ink-subtle">
-        完整导出包含数据库、头像、背景与 pi session，不含 API Key 或日志；
-        诊断包只包含日志、版本与 schema 信息。
+        {t("data.note")}
       </p>
     </div>
   );

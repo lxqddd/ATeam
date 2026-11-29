@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { ImagePlus, Trash2, Upload } from "lucide-react";
 import type { AppSettings } from "../../lib/api";
+import { useI18n } from "../../lib/useI18n";
 import { applyBackground } from "../../lib/background";
 import { useSettingsStore } from "../../stores/settings";
 
 const PRESETS = [
-  { path: "/backgrounds/preset-sunset.svg", label: "落日" },
-  { path: "/backgrounds/preset-mist.svg", label: "薄雾" },
-  { path: "/backgrounds/preset-ink.svg", label: "墨夜" },
+  { path: "/backgrounds/preset-sunset.svg", key: "bg.sunset" },
+  { path: "/backgrounds/preset-mist.svg", key: "bg.mist" },
+  { path: "/backgrounds/preset-ink.svg", key: "bg.ink" },
 ];
 
 function errorText(cause: unknown): string {
@@ -15,6 +16,7 @@ function errorText(cause: unknown): string {
 }
 
 export function BackgroundSetting({ settings }: { settings: AppSettings }) {
+  const { t } = useI18n();
   const chooseBackground = useSettingsStore((s) => s.chooseBackground);
   const applyPreset = useSettingsStore((s) => s.useBackgroundPreset);
   const removeBackground = useSettingsStore((s) => s.removeBackground);
@@ -77,7 +79,7 @@ export function BackgroundSetting({ settings }: { settings: AppSettings }) {
           <span className="grid h-16 place-items-center bg-[var(--cd-color-surface-sunken)] text-ink-subtle">
             <Trash2 size={16} />
           </span>
-          <span className="block px-2 py-1 text-ink-muted">无背景</span>
+          <span className="block px-2 py-1 text-ink-muted">{t("bg.none")}</span>
         </button>
         {PRESETS.map((preset) => {
           const selected = settings.backgroundPath === preset.path;
@@ -99,7 +101,7 @@ export function BackgroundSetting({ settings }: { settings: AppSettings }) {
                 style={{ backgroundImage: `url("${preset.path}")` }}
               />
               <span className="block px-2 py-1 text-ink-muted">
-                {preset.label}
+                {t(preset.key)}
               </span>
             </button>
           );
@@ -114,7 +116,7 @@ export function BackgroundSetting({ settings }: { settings: AppSettings }) {
           disabled={busy}
         >
           <Upload size={13} />
-          上传图片
+          {t("bg.upload")}
         </button>
         {hasBackground && (
           <button
@@ -124,18 +126,18 @@ export function BackgroundSetting({ settings }: { settings: AppSettings }) {
             disabled={busy}
           >
             <Trash2 size={13} />
-            清除背景
+            {t("bg.clear")}
           </button>
         )}
         <span className="flex items-center gap-1 text-[11px] text-ink-subtle">
           <ImagePlus size={12} />
-          导入图片会压缩到最长边 2560px
+          {t("bg.limit")}
         </span>
       </div>
 
       <label className="block">
         <span className="flex items-center justify-between text-[12px] text-ink-muted">
-          <span>暗度</span>
+          <span>{t("bg.dim")}</span>
           <span className="text-[11px] text-ink-subtle">
             {Math.round(dim * 100)}%
           </span>
@@ -161,7 +163,7 @@ export function BackgroundSetting({ settings }: { settings: AppSettings }) {
 
       <label className="block">
         <span className="flex items-center justify-between text-[12px] text-ink-muted">
-          <span>模糊</span>
+          <span>{t("bg.blur")}</span>
           <span className="text-[11px] text-ink-subtle">{blur}px</span>
         </span>
         <input

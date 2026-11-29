@@ -374,7 +374,7 @@ describe("ChatPage", () => {
     });
 
     expect(
-      screen.getByRole("dialog", { name: "完整工具确认" }),
+      screen.getByRole("dialog", { name: "允许完整工具？" }),
     ).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "允许" }));

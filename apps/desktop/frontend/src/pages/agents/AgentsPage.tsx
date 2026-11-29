@@ -8,6 +8,7 @@ import type {
   Model,
   Provider,
 } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
+import { useI18n } from "../../lib/useI18n";
 import { AgentCard } from "./AgentCard";
 import { AgentDialog } from "./AgentDialog";
 
@@ -21,6 +22,7 @@ type DialogState =
   | null;
 
 export function AgentsPage() {
+  const { t } = useI18n();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [models, setModels] = useState<Record<string, Model[]>>({});
@@ -139,15 +141,15 @@ export function AgentsPage() {
     <div className="h-full overflow-y-auto p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">Agents</h1>
+          <h1 className="text-lg font-semibold">{t("nav.agents")}</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            定义角色、头像、人设、默认模型与工具能力。
+            {t("agents.subtitle")}
           </p>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
-            aria-label="刷新"
+            aria-label={t("common.refresh")}
             className="grid size-8 place-items-center rounded-md border border-line text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
             onClick={() => {
               setLoading(true);
@@ -162,7 +164,7 @@ export function AgentsPage() {
             onClick={() => setDialog({ mode: "new" })}
           >
             <Plus size={14} />
-            新建 Agent
+            {t("agents.new")}
           </button>
         </div>
       </div>
@@ -179,19 +181,19 @@ export function AgentsPage() {
       )}
 
       {loading ? (
-        <div className="mt-6 text-sm text-ink-muted">加载中…</div>
+        <div className="mt-6 text-sm text-ink-muted">{t("common.loading")}</div>
       ) : agents.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-line p-8 text-center">
-          <h2 className="text-sm font-medium">还没有 Agent</h2>
+          <h2 className="text-sm font-medium">{t("agents.empty.title")}</h2>
           <p className="mt-1 text-[12px] text-ink-muted">
-            先定义一个角色，再把它加入 Team。
+            {t("agents.empty.body")}
           </p>
           <button
             type="button"
             className="mt-4 rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)]"
             onClick={() => setDialog({ mode: "new" })}
           >
-            新建第一个 Agent
+            {t("agents.empty.action")}
           </button>
         </div>
       ) : (
@@ -206,7 +208,7 @@ export function AgentsPage() {
               onDuplicate={() =>
                 void run(`duplicate-${agent.id}`, async () => {
                   await AgentService.DuplicateAgent(agent.id);
-                  setNotice("已复制 Agent");
+                  setNotice(t("common.copiedAgent"));
                 })
               }
               onDelete={() =>

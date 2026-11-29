@@ -3,15 +3,11 @@ import { AlertTriangle, RefreshCw, Wrench } from "lucide-react";
 import * as ToolService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/toolservice";
 import type { ToolLog } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
+import { formatDateTime } from "../../lib/format";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function timeText(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString();
 }
 
 export function ToolLogsDialog({
@@ -25,6 +21,7 @@ export function ToolLogsDialog({
   agentName: (agentID?: string) => string;
   onClose: () => void;
 }) {
+  const { t, locale } = useI18n();
   const [logs, setLogs] = useState<ToolLog[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -64,19 +61,19 @@ export function ToolLogsDialog({
   }
 
   return (
-    <Modal title="工具日志" onClose={onClose}>
+    <Modal title={t("tools.logs")} onClose={onClose}>
       <div className="mb-2 flex items-center justify-between">
         <span className="text-[11px] text-ink-subtle">
-          共 {logs.length} 条 · 仅显示当前会话
+          {t("tools.logsCount", { count: logs.length })}
         </span>
         <button
           type="button"
-          aria-label="刷新工具日志"
+          aria-label={t("tools.refresh")}
           className="flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
           onClick={reload}
         >
           <RefreshCw size={11} />
-          刷新
+          {t("common.refresh")}
         </button>
       </div>
 
@@ -87,11 +84,11 @@ export function ToolLogsDialog({
       )}
 
       {loading && logs.length === 0 && (
-        <p className="py-4 text-center text-[12px] text-ink-subtle">加载中…</p>
+        <p className="py-4 text-center text-[12px] text-ink-subtle">{t("common.loading")}</p>
       )}
       {!loading && logs.length === 0 && (
         <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-ink-subtle">
-          还没有工具调用记录。
+          {t("tools.empty")}
         </p>
       )}
 
@@ -108,30 +105,30 @@ export function ToolLogsDialog({
                 {agentName(log.agentId)}
               </span>
               <span className="ml-auto text-[10px] text-ink-subtle">
-                {timeText(log.createdAt)}
+                {formatDateTime(log.createdAt, locale)}
               </span>
               {log.isError && (
                 <span className="flex items-center gap-1 rounded-full bg-[var(--cd-color-danger-soft)] px-1.5 py-0.5 text-[10px] text-danger">
                   <AlertTriangle size={10} />
-                  失败
+                  {t("tools.failedBadge")}
                 </span>
               )}
             </summary>
             <div className="space-y-2 border-t border-line px-3 py-2">
               <div>
                 <div className="mb-1 text-[10px] font-medium text-ink-subtle">
-                  参数
+                  {t("tools.args")}
                 </div>
                 <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--cd-color-surface-sunken)] p-2 font-mono text-[11px] text-ink-muted">
-                  {log.arguments || "（无参数）"}
+                  {log.arguments || t("common.noArgs")}
                 </pre>
               </div>
               <div>
                 <div className="mb-1 text-[10px] font-medium text-ink-subtle">
-                  结果
+                  {t("tools.result")}
                 </div>
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--cd-color-surface-sunken)] p-2 font-mono text-[11px] text-ink-muted">
-                  {log.result || "（无输出）"}
+                  {log.result || t("common.noOutput")}
                 </pre>
               </div>
             </div>

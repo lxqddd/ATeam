@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 import type {
   Agent,
   Model,
@@ -18,10 +19,10 @@ const THINKING_LEVELS = [
   "max",
 ];
 
-const TOOL_LEVELS: { value: string; label: string }[] = [
-  { value: "none", label: "关闭" },
-  { value: "readonly", label: "只读" },
-  { value: "full", label: "完整" },
+const TOOL_LEVELS: { value: string; key: string }[] = [
+  { value: "none", key: "agents.dialog.tools.none" },
+  { value: "readonly", key: "agents.dialog.tools.readonly" },
+  { value: "full", key: "agents.dialog.tools.full" },
 ];
 
 export function AgentDialog({
@@ -43,6 +44,7 @@ export function AgentDialog({
   onPickAvatar?: () => Promise<Agent | null>;
   onClearAvatar?: () => Promise<Agent | null>;
 }) {
+  const { t } = useI18n();
   const editing = Boolean(agent);
   const initialProvider = agent
     ? providers.find((provider) =>
@@ -111,10 +113,10 @@ export function AgentDialog({
   }
 
   return (
-    <Modal title={editing ? `编辑 ${agent?.name}` : "新建 Agent"} onClose={onClose}>
+    <Modal title={editing ? t("agents.dialog.editTitle", { name: agent?.name ?? "" }) : t("agents.dialog.newTitle")} onClose={onClose}>
       <div className="space-y-4">
         <section>
-          <h3 className="text-[12px] font-medium text-ink-muted">基本信息</h3>
+          <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.basic")}</h3>
           <div className="mt-2 flex items-center gap-3">
             {avatarPath ? (
               <img
@@ -134,7 +136,7 @@ export function AgentDialog({
                 className="rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted disabled:opacity-40"
                 onClick={() => void pickAvatar()}
               >
-                选择头像
+                {t("agents.dialog.selectAvatar")}
               </button>
               {avatarPath && (
                 <button
@@ -143,12 +145,12 @@ export function AgentDialog({
                   className="rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted"
                   onClick={() => void clearAvatar()}
                 >
-                  清除
+                  {t("agents.dialog.clear")}
                 </button>
               )}
               {!editing && (
                 <span className="self-center text-[11px] text-ink-subtle">
-                  保存后可设置头像
+                  {t("agents.dialog.avatarHint")}
                 </span>
               )}
             </div>
@@ -156,59 +158,59 @@ export function AgentDialog({
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block text-[12px] text-ink-muted">
-              名字
+              {t("agents.dialog.name")}
               <input
                 className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
-                placeholder="例如：架构师"
+                placeholder={t("agents.dialog.namePlaceholder")}
               />
             </label>
             <label className="block text-[12px] text-ink-muted">
-              角色
+              {t("agents.dialog.role")}
               <input
                 className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
                 value={role}
                 onChange={(event) => setRole(event.target.value)}
-                placeholder="例如：架构"
+                placeholder={t("agents.dialog.rolePlaceholder")}
               />
             </label>
           </div>
           <label className="mt-3 block text-[12px] text-ink-muted">
-            一句话简介（供主 Agent 路由判断）
+            {t("agents.dialog.description")}
             <input
               className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
               value={description}
               onChange={(event) => setDescription(event.target.value)}
-              placeholder="例如：负责系统架构与技术选型"
+              placeholder={t("agents.dialog.descriptionPlaceholder")}
             />
           </label>
         </section>
 
         <section>
-          <h3 className="text-[12px] font-medium text-ink-muted">角色设定</h3>
+          <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.persona")}</h3>
           <textarea
             className="mt-2 min-h-28 w-full resize-y rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
             value={systemPrompt}
             onChange={(event) => setSystemPrompt(event.target.value)}
-            placeholder="你是团队中的架构师，负责……"
+            placeholder={t("agents.dialog.personaPlaceholder")}
           />
         </section>
 
         <section>
-          <h3 className="text-[12px] font-medium text-ink-muted">模型</h3>
+          <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.model")}</h3>
           {providers.length === 0 ? (
             <p className="mt-2 text-[12px] text-ink-muted">
-              还没有供应商。先到{" "}
+              {t("agents.dialog.noProviders")}{" "}
               <Link to="/models" className="text-accent-strong underline">
-                模型供应商
+                {t("agents.dialog.noProvidersLink")}
               </Link>{" "}
-              配置。
+              {t("agents.dialog.noProvidersAfter")}
             </p>
           ) : (
             <div className="mt-2 grid gap-3 sm:grid-cols-3">
               <label className="block text-[12px] text-ink-muted">
-                供应商
+                {t("agents.dialog.provider")}
                 <select
                   className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
                   value={providerID}
@@ -217,7 +219,7 @@ export function AgentDialog({
                     setModelID("");
                   }}
                 >
-                  <option value="">选择供应商</option>
+                  <option value="">{t("agents.dialog.selectProvider")}</option>
                   {providers.map((provider) => (
                     <option
                       key={provider.id}
@@ -225,20 +227,20 @@ export function AgentDialog({
                       disabled={!provider.enabled}
                     >
                       {provider.name}
-                      {provider.enabled ? "" : "（已停用）"}
+                      {provider.enabled ? "" : ` (${t("common.disabled")})`}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="block text-[12px] text-ink-muted">
-                模型
+                {t("agents.dialog.modelLabel")}
                 <select
                   className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
                   value={modelID}
                   disabled={!providerID || selectedModels.length === 0}
                   onChange={(event) => setModelID(event.target.value)}
                 >
-                  <option value="">选择模型</option>
+                  <option value="">{t("agents.dialog.selectModel")}</option>
                   {selectedModels.map((model) => (
                     <option key={model.id} value={model.id}>
                       {model.displayName || model.modelKey}
@@ -247,7 +249,7 @@ export function AgentDialog({
                 </select>
               </label>
               <label className="block text-[12px] text-ink-muted">
-                思考等级
+                {t("agents.dialog.thinking")}
                 <select
                   className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
                   value={thinking}
@@ -264,13 +266,13 @@ export function AgentDialog({
           )}
           {providerID && selectedModels.length === 0 && (
             <p className="mt-2 text-[12px] text-[var(--cd-color-warning)]">
-              该供应商没有启用模型，请先到模型页拉取或添加。
+              {t("agents.dialog.noEnabledModels")}
             </p>
           )}
         </section>
 
         <section>
-          <h3 className="text-[12px] font-medium text-ink-muted">工具</h3>
+          <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.tools")}</h3>
           <div className="mt-2 inline-flex rounded-lg border border-line p-0.5">
             {TOOL_LEVELS.map((level) => (
               <button
@@ -284,13 +286,13 @@ export function AgentDialog({
                 ].join(" ")}
                 onClick={() => setTools(level.value)}
               >
-                {level.label}
+                {t(level.key)}
               </button>
             ))}
           </div>
           {tools === "full" && (
             <p className="mt-2 text-[12px] text-[var(--cd-color-warning)]">
-              完整工具会启用 bash/edit/write；首次运行前会要求确认。
+              {t("agents.dialog.fullWarning")}
             </p>
           )}
         </section>
@@ -301,7 +303,7 @@ export function AgentDialog({
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />
-          启用
+          {t("agents.dialog.enable")}
         </label>
 
         {error && <p className="text-[12px] text-danger">{error}</p>}
@@ -312,7 +314,7 @@ export function AgentDialog({
             className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted"
             onClick={onClose}
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -320,7 +322,7 @@ export function AgentDialog({
             className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
             onClick={() => void submit()}
           >
-            保存
+            {t("common.save")}
           </button>
         </div>
       </div>

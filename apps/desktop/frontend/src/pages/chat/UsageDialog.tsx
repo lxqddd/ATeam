@@ -3,34 +3,15 @@ import { Gauge, RefreshCw } from "lucide-react";
 import * as UsageService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/usageservice";
 import type { AgentUsage } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
+import {
+  formatCompactNumber,
+  formatCost as formatCurrency,
+  formatNumber,
+} from "../../lib/format";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(value);
-}
-
-function formatCost(value: number): string {
-  if (value <= 0) return "$0";
-  if (value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
-}
-
-function contextLabel(usage: AgentUsage): string {
-  if (
-    usage.contextPercent == null ||
-    usage.contextWindow <= 0 ||
-    usage.contextTokens == null
-  ) {
-    return "上下文未知";
-  }
-  return `${formatTokens(usage.contextTokens)} / ${formatTokens(
-    usage.contextWindow,
-  )} (${usage.contextPercent.toFixed(0)}%)`;
 }
 
 export function UsageDialog({
@@ -46,9 +27,24 @@ export function UsageDialog({
   refreshKey: number;
   onClose: () => void;
 }) {
+  const { t, locale } = useI18n();
   const [usages, setUsages] = useState<AgentUsage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  function contextLabelFor(usage: AgentUsage): string {
+    if (
+      usage.contextPercent == null ||
+      usage.contextWindow <= 0 ||
+      usage.contextTokens == null
+    ) {
+      return t("usage.contextUnknown");
+    }
+    return `${formatCompactNumber(usage.contextTokens, locale)} / ${formatCompactNumber(
+      usage.contextWindow,
+      locale,
+    )} (${formatNumber(usage.contextPercent, locale)}%)`;
+  }
+
 
   useEffect(() => {
     if (!open || !conversationID) return;
@@ -94,19 +90,22 @@ export function UsageDialog({
   const totalCost = usages.reduce((sum, usage) => sum + usage.cost, 0);
 
   return (
-    <Modal title="上下文与用量" onClose={onClose}>
+    <Modal title={t("usage.title")} onClose={onClose}>
       <div className="mb-3 flex items-center justify-between">
         <span className="text-[11px] text-ink-subtle">
-          会话合计 {formatTokens(totalTokens)} tokens · {formatCost(totalCost)}
+          {t("usage.totals", {
+            tokens: formatCompactNumber(totalTokens, locale),
+            cost: formatCurrency(totalCost, locale),
+          })}
         </span>
         <button
           type="button"
-          aria-label="刷新用量"
+          aria-label={t("usage.refresh")}
           className="flex items-center gap-1 rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
           onClick={reload}
         >
           <RefreshCw size={11} />
-          刷新
+          {t("common.refresh")}
         </button>
       </div>
 
@@ -116,11 +115,11 @@ export function UsageDialog({
         </div>
       )}
       {loading && usages.length === 0 && (
-        <p className="py-4 text-center text-[12px] text-ink-subtle">加载中…</p>
+        <p className="py-4 text-center text-[12px] text-ink-subtle">{t("common.loading")}</p>
       )}
       {!loading && usages.length === 0 && (
         <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-ink-subtle">
-          还没有用量数据。发送消息后会自动记录每个 Agent 的 token 与成本。
+          {t("usage.empty")}
         </p>
       )}
 
@@ -146,8 +145,8 @@ export function UsageDialog({
                   {agentName(usage.agentId)}
                 </span>
                 <span className="ml-auto text-[11px] text-ink-subtle">
-                  {formatTokens(usage.totalTokens)} tokens ·{" "}
-                  {formatCost(usage.cost)}
+                  {formatCompactNumber(usage.totalTokens, locale)} tokens ·{" "}
+                  {formatCurrency(usage.cost, locale)}
                 </span>
               </div>
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--cd-color-surface-sunken)]">
@@ -157,10 +156,15 @@ export function UsageDialog({
                 />
               </div>
               <div className="mt-1 flex items-center justify-between text-[10px] text-ink-subtle">
-                <span>{contextLabel(usage)}</span>
+                <span>{contextLabelFor(usage)}</span>
                 <span>
-                  输入 {formatTokens(usage.inputTokens)} · 输出{" "}
-                  {formatTokens(usage.outputTokens)}
+                  {t("usage.input", {
+                    value: formatCompactNumber(usage.inputTokens, locale),
+                  })}{" "}
+                  ·{" "}
+                  {t("usage.output", {
+                    value: formatCompactNumber(usage.outputTokens, locale),
+                  })}
                 </span>
               </div>
             </div>

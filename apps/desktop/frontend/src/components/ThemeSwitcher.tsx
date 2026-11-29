@@ -1,21 +1,12 @@
 import { THEMES, type ThemePref } from "../lib/theme";
+import { useI18n } from "../lib/useI18n";
 import { useSettingsStore } from "../stores/settings";
 import { useThemeStore } from "../stores/theme";
-
-const LABELS: Record<ThemePref, string> = {
-  system: "跟随系统",
-  light: "浅色",
-  dark: "深色",
-  sunset: "日落橙",
-  cream: "奶油",
-  mist: "冷雾",
-  ink: "暖墨",
-  graphite: "石墨",
-};
 
 const ALL: ThemePref[] = ["system", ...THEMES];
 
 export function ThemeSwitcher() {
+  const { t } = useI18n();
   const pref = useThemeStore((s) => s.pref);
   const setTheme = useSettingsStore((s) => s.setTheme);
 
@@ -43,7 +34,7 @@ export function ThemeSwitcher() {
             <span className="h-2 w-4 rounded-sm bg-ink-subtle" />
           </div>
           <div className="mt-2 text-xs font-medium text-ink">
-            {LABELS[value]}
+            {t(`theme.${value}`)}
           </div>
         </button>
       ))}

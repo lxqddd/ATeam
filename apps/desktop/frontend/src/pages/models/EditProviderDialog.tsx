@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 import type { Provider } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import type { ProviderInput } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 
@@ -14,6 +15,7 @@ export function EditProviderDialog({
   onSave: (input: ProviderInput) => Promise<void>;
   busy: boolean;
 }) {
+  const { t } = useI18n();
   const [name, setName] = useState(provider.name);
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
   const [apiType, setApiType] = useState(provider.apiType);
@@ -42,10 +44,10 @@ export function EditProviderDialog({
   }
 
   return (
-    <Modal title={`编辑 ${provider.name}`} onClose={onClose}>
+    <Modal title={t("models.editDialog.title", { name: provider.name })} onClose={onClose}>
       <div className="space-y-3">
         <label className="block text-[12px] text-ink-muted">
-          名称
+          {t("models.addDialog.name")}
           <input
             className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
             value={name}
@@ -62,7 +64,7 @@ export function EditProviderDialog({
           />
         </label>
         <label className="block text-[12px] text-ink-muted">
-          API 类型
+          {t("models.addDialog.apiType")}
           <select
             className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
             value={apiType}
@@ -80,7 +82,7 @@ export function EditProviderDialog({
             checked={enabled}
             onChange={(event) => setEnabled(event.target.checked)}
           />
-          启用
+          {t("models.editDialog.enable")}
         </label>
         {error && <p className="text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
@@ -89,7 +91,7 @@ export function EditProviderDialog({
             className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted"
             onClick={onClose}
           >
-            取消
+            {t("common.cancel")}
           </button>
           <button
             type="button"
@@ -97,7 +99,7 @@ export function EditProviderDialog({
             className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
             onClick={() => void submit()}
           >
-            保存
+            {t("common.save")}
           </button>
         </div>
       </div>

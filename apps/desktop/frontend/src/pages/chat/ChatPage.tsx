@@ -34,6 +34,8 @@ import {
   type MessagePayload,
   type ToolConfirmationPayload,
 } from "../../lib/events";
+import { formatCompactNumber, formatCost as formatCurrency } from "../../lib/format";
+import { useI18n } from "../../lib/useI18n";
 import { useSettingsStore } from "../../stores/settings";
 import { useUiStore } from "../../stores/ui";
 import { GettingStarted } from "./GettingStarted";
@@ -59,18 +61,6 @@ type PendingConfirmation = ToolConfirmationPayload & { agentName: string };
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
-}
-
-function formatTokenCount(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
-  return String(value);
-}
-
-function formatCost(value: number): string {
-  if (value <= 0) return "$0";
-  if (value < 0.01) return `$${value.toFixed(4)}`;
-  return `$${value.toFixed(2)}`;
 }
 
 function toMessage(payload: MessagePayload, conversationID: string): Message {
@@ -160,6 +150,7 @@ function AgentAvatar({
 }
 
 export function ChatPage() {
+  const { t, locale } = useI18n();
   const params = useParams<{ conversationId?: string }>();
   const routeConversationID = params.conversationId;
 
@@ -204,8 +195,8 @@ export function ChatPage() {
   );
 
   function agentName(agentID?: string): string {
-    if (!agentID || agentID === LEAD_AGENT_ID) return "主 Agent";
-    return memberByID.get(agentID)?.name ?? "已停用成员";
+    if (!agentID || agentID === LEAD_AGENT_ID) return t("chat.route.lead");
+    return memberByID.get(agentID)?.name ?? t("chat.unknownMember");
   }
 
   function agentAvatar(agentID?: string): string | undefined {
@@ -598,15 +589,19 @@ export function ChatPage() {
     if (!message.route && !routing) return null;
     let label = "";
     if (routing) {
-      label = "主 Agent 正在分配…";
+      label = t("chat.routing");
     } else if (message.route) {
       const targets = message.route.targets ?? [];
       label =
         message.route.action === "answer"
-          ? "主 Agent 回答"
-          : `主 Agent → ${targets.map((id) => agentName(id)).join("、")}`;
-      if (message.route.fallback) label = "主 Agent 兜底";
-      if (message.route.rerouted) label = `${label} · 换人`;
+          ? t("chat.route.answer")
+          : t("chat.route.delegate", {
+              targets: targets.map((id) => agentName(id)).join(", "),
+            });
+      if (message.route.fallback) label = t("chat.route.fallback");
+      if (message.route.rerouted) {
+        label = t("chat.route.rerouted", { label });
+      }
       if (message.route.reason) label = `${label} · ${message.route.reason}`;
     }
     const reroutable =
@@ -628,7 +623,7 @@ export function ChatPage() {
               )
             }
           >
-            换人回答
+            {t("chat.route.reroute")}
           </button>
         )}
       </div>
@@ -665,12 +660,15 @@ export function ChatPage() {
       <header className="flex items-center justify-between border-b border-line-subtle px-6 py-3">
         <div className="min-w-0">
           <h1 className="truncate text-[15px] font-semibold text-ink">
-            {title || (members.length > 0 ? "团队会话" : "默认会话")}
+            {title ||
+              (members.length > 0
+                ? t("chat.teamTitle")
+                : t("chat.defaultTitle"))}
           </h1>
           <p className="mt-0.5 text-[11px] text-ink-subtle">
             {members.length > 0
-              ? `${members.length} 位成员 · 由主 Agent 分配或 @ 指定`
-              : "主 Agent 负责路由与兜底"}
+              ? t("chat.membersHint", { count: members.length })
+              : t("chat.leadOnly")}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -693,7 +691,7 @@ export function ChatPage() {
             onClick={() => setUsageOpen(true)}
           >
             <Gauge size={12} />
-            用量
+            {t("chat.usage")}
           </button>
           <button
             type="button"
@@ -701,7 +699,7 @@ export function ChatPage() {
             onClick={() => setToolLogsOpen(true)}
           >
             <Wrench size={12} />
-            工具日志
+            {t("chat.tools")}
           </button>
         </div>
       </header>
@@ -712,7 +710,9 @@ export function ChatPage() {
         className="flex-1 space-y-4 overflow-y-auto px-6 py-4"
       >
         {loading && (
-          <p className="text-center text-[12px] text-ink-subtle">加载中…</p>
+          <p className="text-center text-[12px] text-ink-subtle">
+            {t("common.loading")}
+          </p>
         )}
         {!loading && messages.length === 0 && (
           <GettingStarted
@@ -731,7 +731,9 @@ export function ChatPage() {
                   </div>
                 </Collapsible>
                 {message.status === "pending" && (
-                  <div className="mt-1 text-[11px] text-ink-subtle">排队中</div>
+                  <div className="mt-1 text-[11px] text-ink-subtle">
+                    {t("chat.queued")}
+                  </div>
                 )}
               </div>
               {routeBar(message)}
@@ -752,7 +754,7 @@ export function ChatPage() {
                     className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
                     onClick={() => void reroute(message.id, LEAD_AGENT_ID)}
                   >
-                    主 Agent
+                    {t("chat.route.lead")}
                   </button>
                 </div>
               )}
@@ -761,12 +763,12 @@ export function ChatPage() {
                   <CopyButton text={message.content} />
                   <button
                     type="button"
-                    aria-label="删除消息"
+                    aria-label={t("chat.delete")}
                     className="flex items-center gap-1 hover:text-danger"
                     onClick={() => void remove(message.id)}
                   >
                     <Trash2 size={12} />
-                    删除
+                    {t("common.delete")}
                   </button>
                 </div>
               )}
@@ -783,7 +785,7 @@ export function ChatPage() {
                     {agentName(message.agentId)}
                   </span>
                   {message.status === "streaming" && (
-                    <span className="animate-pulse">正在输入…</span>
+                    <span className="animate-pulse">{t("chat.typing")}</span>
                   )}
                 </div>
                 <div className="rounded-lg bg-[var(--cd-chat-tool-detail-bg)] px-3 py-2 text-[13px] text-ink">
@@ -808,12 +810,12 @@ export function ChatPage() {
                   {message.status === "streaming" && (
                     <button
                       type="button"
-                      aria-label="停止"
+                      aria-label={t("chat.stop")}
                       className="flex items-center gap-1 hover:text-ink"
                       onClick={() => void stop(message.id)}
                     >
                       <Square size={12} />
-                      停止
+                      {t("chat.stop")}
                     </button>
                   )}
                   {(message.status === "error" ||
@@ -821,30 +823,30 @@ export function ChatPage() {
                     message.agentId && (
                       <button
                         type="button"
-                        aria-label="重试"
+                        aria-label={t("chat.retry")}
                         className="flex items-center gap-1 hover:text-ink"
                         onClick={() => void retry(message.id)}
                       >
                         <RotateCcw size={12} />
-                        重试
+                        {t("chat.retry")}
                       </button>
                     )}
                   <CopyButton text={message.content} />
                   {message.usage && (
                     <span className="text-[10px] text-ink-subtle">
-                      {formatTokenCount(message.usage.total)} tokens ·{" "}
-                      {formatCost(message.usage.cost)}
+                      {formatCompactNumber(message.usage.total, locale)} tokens ·{" "}
+                      {formatCurrency(message.usage.cost, locale)}
                     </span>
                   )}
                   {message.status !== "streaming" && (
                     <button
                       type="button"
-                      aria-label="删除消息"
+                      aria-label={t("chat.delete")}
                       className="flex items-center gap-1 hover:text-danger"
                       onClick={() => void remove(message.id)}
                     >
                       <Trash2 size={12} />
-                      删除
+                      {t("common.delete")}
                     </button>
                   )}
                 </div>
@@ -860,7 +862,7 @@ export function ChatPage() {
             <span>{error}</span>
             <button
               type="button"
-              aria-label="关闭错误"
+              aria-label={t("chat.error.close")}
               onClick={() => setError("")}
             >
               <X size={13} />
@@ -869,9 +871,9 @@ export function ChatPage() {
         )}
         {needsLeadModel ? (
           <div className="rounded-lg border border-[var(--cd-color-warning-border)] bg-[var(--cd-color-warning-soft)] px-3 py-2 text-[12px] text-[var(--cd-color-warning)]">
-            先配置主 Agent 模型才能开始会话。
+            {t("chat.leadGuard")}
             <Link to="/settings" className="ml-1 underline">
-              去设置
+              {t("chat.leadGuard.link")}
             </Link>
           </div>
         ) : (
@@ -879,7 +881,7 @@ export function ChatPage() {
             {mentionQuery !== null && mentionMatches.length > 0 && (
               <div
                 role="listbox"
-                aria-label="成员补全"
+                aria-label={t("chat.mention.title")}
                 className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-[var(--cd-chat-popover-bg)] shadow-[var(--cd-shadow-md)]"
               >
                 {mentionMatches.map((member) => (
@@ -917,7 +919,7 @@ export function ChatPage() {
                     @{member.name}
                     <button
                       type="button"
-                      aria-label={`移除 ${member.name}`}
+                      aria-label={t("chat.mention.remove", { name: member.name })}
                       onClick={() => removeMention(member.id)}
                     >
                       <X size={11} />
@@ -930,8 +932,8 @@ export function ChatPage() {
             <div className="flex items-end gap-2 rounded-lg border border-line bg-[var(--cd-chat-input-bg)] p-2">
               <button
                 type="button"
-                aria-label="提及成员"
-                title="提及成员"
+                aria-label={t("chat.mention.button")}
+                title={t("chat.mention.button")}
                 disabled={members.length === 0}
                 className="grid size-8 shrink-0 place-items-center rounded-md text-ink-subtle hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-30"
                 onClick={() => {
@@ -948,8 +950,8 @@ export function ChatPage() {
                 className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-subtle"
                 placeholder={
                   members.length > 0
-                    ? "发消息，输入 @ 指定 Agent"
-                    : "发消息，由主 Agent 分配"
+                    ? t("chat.placeholder.mentions")
+                    : t("chat.placeholder.lead")
                 }
                 value={draft}
                 onChange={(event) => handleDraftChange(event.target.value)}
@@ -976,7 +978,7 @@ export function ChatPage() {
               />
               <button
                 type="button"
-                aria-label="发送"
+                aria-label={t("chat.send")}
                 disabled={!draft.trim() || sending}
                 className="grid size-8 place-items-center rounded-md bg-accent text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
                 onClick={() => void submit()}
@@ -986,10 +988,12 @@ export function ChatPage() {
             </div>
             <div className="mt-1 px-1 text-[11px] text-ink-subtle">
               {streamingIDs.size > 0
-                ? "当前轮进行中，新消息会排队。"
+                ? t("chat.hint.queue")
                 : mentions.length > 0
-                  ? `将直接询问 ${mentions.map((member) => member.name).join("、")}`
-                  : "由主 Agent 分配"}
+                  ? t("chat.hint.mentions", {
+                      names: mentions.map((member) => member.name).join(", "),
+                    })
+                  : t("chat.hint.lead")}
             </div>
           </div>
         )}
@@ -999,17 +1003,18 @@ export function ChatPage() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="完整工具确认"
+          aria-label={t("chat.confirm.title")}
           className="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4"
         >
           <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-4 shadow-[var(--cd-shadow-lg)]">
             <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
               <ShieldAlert size={16} />
-              允许完整工具？
+              {t("chat.confirm.title")}
             </div>
             <p className="mt-2 text-[12px] text-ink-muted">
-              {pendingConfirmation.agentName} 将可以读取、写入文件并执行命令。
-              确认只对本会话中的这个 Agent 生效。
+              {t("chat.confirm.body", {
+                name: pendingConfirmation.agentName,
+              })}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
@@ -1017,14 +1022,14 @@ export function ChatPage() {
                 className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
                 onClick={() => void resolveConfirmation(false)}
               >
-                拒绝
+                {t("chat.confirm.deny")}
               </button>
               <button
                 type="button"
                 className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)]"
                 onClick={() => void resolveConfirmation(true)}
               >
-                允许
+                {t("chat.confirm.allow")}
               </button>
             </div>
           </div>

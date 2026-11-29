@@ -1,4 +1,5 @@
 import { AlertTriangle, ChevronDown, Wrench } from "lucide-react";
+import { useI18n } from "../../lib/useI18n";
 import type { ToolCallPair } from "./toolParts";
 
 function argumentSummary(value: unknown): string {
@@ -24,6 +25,7 @@ function prettyJSON(value: unknown): string {
 }
 
 export function ToolCallCard({ call, result }: ToolCallPair) {
+  const { t } = useI18n();
   const name = call?.name ?? result?.name ?? "tool";
   const summary = call ? argumentSummary(call.arguments) : "";
   const failed = result?.isError;
@@ -48,7 +50,11 @@ export function ToolCallCard({ call, result }: ToolCallPair) {
                 : "bg-[var(--cd-color-warning-soft)] text-[var(--cd-color-warning)]",
           ].join(" ")}
         >
-          {failed ? "失败" : result ? "完成" : "运行中"}
+          {failed
+            ? t("tools.failed")
+            : result
+              ? t("tools.done")
+              : t("tools.running")}
         </span>
         <ChevronDown
           size={12}
@@ -59,7 +65,7 @@ export function ToolCallCard({ call, result }: ToolCallPair) {
         {call && (
           <div>
             <div className="mb-1 text-[10px] font-medium text-ink-subtle">
-              参数
+              {t("tools.args")}
             </div>
             <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-surface p-2 font-mono text-[11px] text-ink-muted">
               {prettyJSON(call.arguments)}
@@ -69,10 +75,10 @@ export function ToolCallCard({ call, result }: ToolCallPair) {
         <div>
           <div className="mb-1 flex items-center gap-1 text-[10px] font-medium text-ink-subtle">
             {failed && <AlertTriangle size={10} className="text-danger" />}
-            结果
+            {t("tools.result")}
           </div>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded bg-surface p-2 font-mono text-[11px] text-ink-muted">
-            {result?.content || (result ? "（无输出）" : "等待工具完成…")}
+            {result?.content || (result ? t("common.noOutput") : t("tools.waiting"))}
           </pre>
         </div>
       </div>

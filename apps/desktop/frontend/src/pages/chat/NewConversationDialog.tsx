@@ -4,6 +4,7 @@ import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
 import type { Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -20,6 +21,7 @@ export function NewConversationDialog({
   onCreated: (conversationID: string) => void;
   onNeedTeam: () => void;
 }) {
+  const { t } = useI18n();
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamID, setTeamID] = useState("");
   const [workspace, setWorkspace] = useState("");
@@ -73,7 +75,7 @@ export function NewConversationDialog({
 
   async function create() {
     if (!teamID) {
-      setError("请选择团队");
+      setError(t("conversation.validation.team"));
       return;
     }
     setBusy(true);
@@ -93,7 +95,7 @@ export function NewConversationDialog({
   }
 
   return (
-    <Modal title="新建会话" onClose={onClose}>
+    <Modal title={t("conversation.title")} onClose={onClose}>
       {error && (
         <div className="mb-3 rounded-md border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
           {error}
@@ -101,20 +103,22 @@ export function NewConversationDialog({
       )}
 
       {loading && teams.length === 0 && (
-        <p className="text-center text-[12px] text-ink-subtle">加载中…</p>
+        <p className="text-center text-[12px] text-ink-subtle">
+          {t("common.loading")}
+        </p>
       )}
 
       {!loading && teams.length === 0 && (
         <div className="space-y-3 text-center">
           <p className="rounded-lg border border-dashed border-line px-3 py-4 text-[12px] text-ink-subtle">
-            还没有可用的团队。先创建一个至少包含 1 名成员的团队。
+            {t("conversation.empty")}
           </p>
           <button
             type="button"
             className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)]"
             onClick={onNeedTeam}
           >
-            去创建团队
+            {t("conversation.needTeam")}
           </button>
         </div>
       )}
@@ -122,7 +126,9 @@ export function NewConversationDialog({
       {teams.length > 0 && (
         <div className="space-y-4">
           <div>
-            <span className="mb-1 block text-[12px] text-ink-muted">团队</span>
+            <span className="mb-1 block text-[12px] text-ink-muted">
+              {t("conversation.team")}
+            </span>
             <div className="space-y-1">
               {teams.map((team) => (
                 <label
@@ -137,7 +143,9 @@ export function NewConversationDialog({
                   />
                   <span className="text-ink">{team.name}</span>
                   <span className="ml-auto text-[11px] text-ink-subtle">
-                    {(team.memberIds ?? []).length} 位成员
+                    {t("conversation.members", {
+                      count: (team.memberIds ?? []).length,
+                    })}
                   </span>
                 </label>
               ))}
@@ -146,19 +154,19 @@ export function NewConversationDialog({
 
           <label className="block">
             <span className="mb-1 block text-[12px] text-ink-muted">
-              工作目录（可选，首条消息后不可修改）
+              {t("conversation.workspace")}
             </span>
             <div className="flex gap-2">
               <input
                 className="min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none"
                 value={workspace}
                 onChange={(event) => setWorkspace(event.target.value)}
-                placeholder="不填写则使用应用数据目录"
+                placeholder={t("conversation.workspacePlaceholder")}
               />
               <button
                 type="button"
-                aria-label="选择工作目录"
-                title="选择工作目录"
+                aria-label={t("conversation.pickWorkspace")}
+                title={t("conversation.pickWorkspace")}
                 className="grid size-9 shrink-0 place-items-center rounded-md border border-line text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
                 onClick={() => void pickWorkspace()}
               >
@@ -173,7 +181,7 @@ export function NewConversationDialog({
               className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
               onClick={onClose}
             >
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -181,7 +189,7 @@ export function NewConversationDialog({
               className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
               onClick={() => void create()}
             >
-              创建并进入
+              {t("conversation.create")}
             </button>
           </div>
         </div>

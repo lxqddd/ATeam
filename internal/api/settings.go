@@ -18,6 +18,11 @@ var validThemes = map[string]bool{
 	"cream": true, "mist": true, "ink": true, "graphite": true,
 }
 
+var validLocales = map[string]bool{
+	"zh-CN": true,
+	"en-US": true,
+}
+
 type Settings struct {
 	Theme          string  `json:"theme"`
 	Locale         string  `json:"locale"`
@@ -53,7 +58,7 @@ func (s *SettingsService) GetSettings() (Settings, error) {
 		theme = "light"
 	}
 	locale := values["locale"]
-	if locale == "" {
+	if !validLocales[locale] {
 		locale = "zh-CN"
 	}
 	return Settings{
@@ -89,6 +94,13 @@ func (s *SettingsService) SetTheme(pref string) error {
 		return fmt.Errorf("invalid theme preference: %s", pref)
 	}
 	return s.repo.Set("theme", pref)
+}
+
+func (s *SettingsService) SetLocale(locale string) error {
+	if !validLocales[locale] {
+		return fmt.Errorf("invalid locale: %s", locale)
+	}
+	return s.repo.Set("locale", locale)
 }
 
 func (s *SettingsService) SetLeadModel(modelID string) error {

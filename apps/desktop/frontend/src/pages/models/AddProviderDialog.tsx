@@ -1,16 +1,17 @@
 import { useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 
 const PRESETS = [
   { key: "deepseek", name: "DeepSeek" },
   { key: "opencode-go", name: "OpenCode Go" },
-  { key: "bailian", name: "百炼（DashScope）" },
-  { key: "volcano", name: "火山方舟" },
+  { key: "bailian", name: "models.preset.bailian" },
+  { key: "volcano", name: "models.preset.volcano" },
   { key: "openai", name: "OpenAI" },
   { key: "anthropic", name: "Anthropic" },
   { key: "google", name: "Google" },
   { key: "ollama", name: "Ollama" },
-  { key: "custom", name: "自定义" },
+  { key: "custom", name: "models.preset.custom" },
 ];
 
 export function AddProviderDialog({
@@ -28,17 +29,18 @@ export function AddProviderDialog({
   }) => void;
   busy: boolean;
 }) {
+  const { t } = useI18n();
   const [mode, setMode] = useState<"presets" | "custom">("presets");
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiType, setApiType] = useState("openai-completions");
 
   return (
-    <Modal title="添加供应商" onClose={onClose}>
+    <Modal title={t("models.addDialog.title")} onClose={onClose}>
       {mode === "presets" ? (
         <>
           <p className="text-[12px] text-ink-muted">
-            选择预设会创建供应商，Key 与模型在创建后配置。
+            {t("models.addDialog.hint")}
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             {PRESETS.map((preset) => (
@@ -55,7 +57,7 @@ export function AddProviderDialog({
                   }
                 }}
               >
-                {preset.name}
+                {preset.name.includes(".") ? t(preset.name) : preset.name}
               </button>
             ))}
           </div>
@@ -69,12 +71,12 @@ export function AddProviderDialog({
           }}
         >
           <label className="block text-[12px] text-ink-muted">
-            名称
+            {t("models.addDialog.name")}
             <input
               className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder="例如：本地网关"
+              placeholder={t("models.addDialog.namePlaceholder")}
               required
             />
           </label>
@@ -89,7 +91,7 @@ export function AddProviderDialog({
             />
           </label>
           <label className="block text-[12px] text-ink-muted">
-            API 类型
+            {t("models.addDialog.apiType")}
             <select
               className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
               value={apiType}
@@ -107,14 +109,14 @@ export function AddProviderDialog({
               className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted"
               onClick={() => setMode("presets")}
             >
-              返回
+              {t("models.addDialog.back")}
             </button>
             <button
               type="submit"
               disabled={busy || !name.trim() || !baseUrl.trim()}
               className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
             >
-              创建
+              {t("models.addDialog.create")}
             </button>
           </div>
         </form>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 import type { Provider } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 
 export function ProviderKeyDialog({
@@ -13,6 +14,7 @@ export function ProviderKeyDialog({
   onSave: (key: string) => Promise<void>;
   busy: boolean;
 }) {
+  const { t } = useI18n();
   const [key, setKey] = useState("");
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
@@ -29,10 +31,10 @@ export function ProviderKeyDialog({
   }
 
   return (
-    <Modal title={`设置 ${provider.name} 的 API Key`} onClose={onClose}>
+    <Modal title={t("models.keyDialog.title", { name: provider.name })} onClose={onClose}>
       <p className="text-[12px] text-ink-muted">
-        只保存到系统钥匙串，不写入数据库或日志。
-        {optional && " Ollama 可以留空，无需 Key。"}
+        {t("models.keyDialog.hint")}
+        {optional && ` ${t("models.keyDialog.ollamaHint")}`}
       </p>
       <input
         type="password"
@@ -46,7 +48,7 @@ export function ProviderKeyDialog({
       {error && <p className="mt-2 text-[12px] text-danger">{error}</p>}
       {saved && (
         <p className="mt-2 text-[12px] text-[var(--cd-color-success)]">
-          已保存到系统钥匙串
+          {t("models.keyDialog.saved")}
         </p>
       )}
       <div className="mt-4 flex justify-end gap-2">
@@ -55,7 +57,7 @@ export function ProviderKeyDialog({
           className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted"
           onClick={onClose}
         >
-          关闭
+          {t("common.close")}
         </button>
         <button
           type="button"
@@ -63,7 +65,7 @@ export function ProviderKeyDialog({
           className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
           onClick={() => void submit()}
         >
-          保存
+          {t("common.save")}
         </button>
       </div>
     </Modal>

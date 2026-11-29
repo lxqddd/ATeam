@@ -67,4 +67,17 @@ func TestSetThemeValidation(t *testing.T) {
 			settings.BackgroundDim, settings.BackgroundBlur,
 		)
 	}
+	if err := svc.SetLocale("fr-FR"); err == nil {
+		t.Fatal("expected invalid locale error")
+	}
+	if err := svc.SetLocale("en-US"); err != nil {
+		t.Fatal(err)
+	}
+	settings, err = svc.GetSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if settings.Locale != "en-US" {
+		t.Fatalf("unexpected locale: %s", settings.Locale)
+	}
 }

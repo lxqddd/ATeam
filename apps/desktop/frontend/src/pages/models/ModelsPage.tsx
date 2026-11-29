@@ -14,6 +14,7 @@ import { AddProviderDialog } from "./AddProviderDialog";
 import { EditProviderDialog } from "./EditProviderDialog";
 import { ModelDialog } from "./ModelDialog";
 import { ProviderCard } from "./ProviderCard";
+import { useI18n } from "../../lib/useI18n";
 import { ProviderKeyDialog } from "./ProviderKeyDialog";
 
 function errorText(cause: unknown): string {
@@ -21,6 +22,7 @@ function errorText(cause: unknown): string {
 }
 
 export function ModelsPage() {
+  const { t } = useI18n();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [models, setModels] = useState<Record<string, Model[]>>({});
   const [testResults, setTestResults] = useState<
@@ -79,7 +81,7 @@ export function ModelsPage() {
     void run("add", async () => {
       await ProviderService.AddPreset(key);
       setAddOpen(false);
-      setNotice("供应商已创建，请设置 Key 并添加模型。");
+      setNotice(t("models.notice.created"));
     });
   }
 
@@ -97,7 +99,7 @@ export function ModelsPage() {
         enabled: true,
       });
       setAddOpen(false);
-      setNotice("供应商已创建，请设置 Key 并添加模型。");
+      setNotice(t("models.notice.created"));
     });
   }
 
@@ -106,7 +108,7 @@ export function ModelsPage() {
     setError("");
     try {
       await ProviderService.SaveProviderKey(provider.id, key);
-      setNotice("Key 已保存到系统钥匙串");
+      setNotice(t("models.notice.keySaved"));
       await load();
     } catch (cause) {
       setError(errorText(cause));
@@ -163,15 +165,15 @@ export function ModelsPage() {
     <div className="h-full overflow-y-auto p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-lg font-semibold">模型供应商</h1>
+          <h1 className="text-lg font-semibold">{t("models.title")}</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            配置供应商、Key 与模型；测试通过后再给 Agent 使用。
+            {t("models.subtitle")}
           </p>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
-            aria-label="刷新"
+            aria-label={t("common.refresh")}
             className="grid size-8 place-items-center rounded-md border border-line text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
             onClick={() => {
               setLoading(true);
@@ -186,7 +188,7 @@ export function ModelsPage() {
             onClick={() => setAddOpen(true)}
           >
             <Plus size={14} />
-            添加供应商
+            {t("models.add")}
           </button>
         </div>
       </div>
@@ -203,19 +205,19 @@ export function ModelsPage() {
       )}
 
       {loading ? (
-        <div className="mt-6 text-sm text-ink-muted">加载中…</div>
+        <div className="mt-6 text-sm text-ink-muted">{t("common.loading")}</div>
       ) : providers.length === 0 ? (
         <div className="mt-6 rounded-xl border border-dashed border-line p-8 text-center">
-          <h2 className="text-sm font-medium">还没有供应商</h2>
+          <h2 className="text-sm font-medium">{t("models.empty.title")}</h2>
           <p className="mt-1 text-[12px] text-ink-muted">
-            添加 DeepSeek、OpenCode Go、百炼、火山方舟或自定义供应商。
+            {t("models.empty.body")}
           </p>
           <button
             type="button"
             className="mt-4 rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)]"
             onClick={() => setAddOpen(true)}
           >
-            添加第一个供应商
+            {t("models.empty.action")}
           </button>
         </div>
       ) : (

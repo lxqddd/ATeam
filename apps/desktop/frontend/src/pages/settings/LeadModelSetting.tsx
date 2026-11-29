@@ -5,6 +5,7 @@ import type {
   Model,
   Provider,
 } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
+import { useI18n } from "../../lib/useI18n";
 import { useSettingsStore } from "../../stores/settings";
 
 function errorText(cause: unknown): string {
@@ -12,6 +13,7 @@ function errorText(cause: unknown): string {
 }
 
 export function LeadModelSetting() {
+  const { t } = useI18n();
   const settings = useSettingsStore((state) => state.settings);
   const setLeadModel = useSettingsStore((state) => state.setLeadModel);
   const [providers, setProviders] = useState<Provider[]>([]);
@@ -76,17 +78,17 @@ export function LeadModelSetting() {
   }
 
   if (loading) {
-    return <p className="mt-2 text-[12px] text-ink-muted">加载中…</p>;
+    return <p className="mt-2 text-[12px] text-ink-muted">{t("common.loading")}</p>;
   }
 
   if (providers.length === 0) {
     return (
       <p className="mt-2 text-[12px] text-ink-muted">
-        还没有供应商。先到{" "}
+        {t("settings.lead.noProviders")}{" "}
         <Link to="/models" className="text-accent-strong underline">
-          模型供应商
+          {t("settings.lead.noProvidersLink")}
         </Link>{" "}
-        添加并配置模型。
+        {t("settings.lead.noProvidersAfter")}
       </p>
     );
   }
@@ -94,7 +96,7 @@ export function LeadModelSetting() {
   return (
     <div className="mt-3 space-y-3">
       <label className="block text-[12px] text-ink-muted">
-        供应商
+        {t("settings.lead.provider")}
         <select
           className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
           value={selectedProvider}
@@ -104,7 +106,7 @@ export function LeadModelSetting() {
             setSaved(false);
           }}
         >
-          <option value="">选择供应商</option>
+          <option value="">{t("settings.lead.selectProvider")}</option>
           {providers.map((provider) => (
             <option
               key={provider.id}
@@ -112,21 +114,21 @@ export function LeadModelSetting() {
               disabled={!provider.enabled}
             >
               {provider.name}
-              {provider.enabled ? "" : "（已停用）"}
+              {provider.enabled ? "" : ` (${t("common.disabled")})`}
             </option>
           ))}
         </select>
       </label>
 
       <label className="block text-[12px] text-ink-muted">
-        模型
+        {t("settings.lead.model")}
         <select
           className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
           value={selectedModel}
           disabled={!selectedProvider || selectedModels.length === 0}
           onChange={(event) => void save(event.target.value)}
         >
-          <option value="">选择模型</option>
+          <option value="">{t("settings.lead.selectModel")}</option>
           {selectedModels.map((model) => (
             <option key={model.id} value={model.id}>
               {model.displayName || model.modelKey}
@@ -137,16 +139,16 @@ export function LeadModelSetting() {
 
       {selectedProvider && selectedModels.length === 0 && (
         <p className="text-[12px] text-[var(--cd-color-warning)]">
-          该供应商没有启用模型，请先到模型页拉取或添加。
+          {t("settings.lead.noEnabledModels")}
         </p>
       )}
       {leadMissing && (
         <p className="text-[12px] text-danger">
-          当前主 Agent 模型不可用，请重新选择。
+          {t("settings.lead.missing")}
         </p>
       )}
       {saved && (
-        <p className="text-[12px] text-[var(--cd-color-success)]">已保存</p>
+        <p className="text-[12px] text-[var(--cd-color-success)]">{t("settings.lead.saved")}</p>
       )}
       {error && <p className="text-[12px] text-danger">{error}</p>}
     </div>

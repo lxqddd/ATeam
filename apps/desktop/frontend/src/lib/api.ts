@@ -1,6 +1,7 @@
 import {
   GetSettings,
   SetLeadModel,
+  SetLocale,
   SetTheme,
 } from "../../bindings/github.com/lxqddd/ATeam/internal/api/settingsservice";
 import * as BackgroundService from "../../bindings/github.com/lxqddd/ATeam/internal/api/backgroundservice";
@@ -15,6 +16,10 @@ export function loadSettings(): Promise<Settings> {
 
 export async function saveTheme(pref: string): Promise<void> {
   await SetTheme(pref);
+}
+
+export async function saveLocale(locale: string): Promise<void> {
+  await SetLocale(locale);
 }
 
 export async function saveLeadModel(modelID: string): Promise<void> {

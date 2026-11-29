@@ -7,6 +7,7 @@ import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
+import { useI18n } from "../../lib/useI18n";
 
 function textOf(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") {
@@ -43,6 +44,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const code = textOf(children).replace(/\n$/, "");
 
@@ -60,8 +62,8 @@ function CodeBlock({ children }: { children?: ReactNode }) {
       </pre>
       <button
         type="button"
-        aria-label="复制代码"
-        title="复制代码"
+        aria-label={t("markdown.copyCode")}
+        title={t("markdown.copyCode")}
         className="absolute right-2 top-2 rounded-md border border-line bg-[var(--cd-chat-popover-bg)] p-1.5 text-ink-subtle opacity-0 transition-opacity hover:text-ink group-hover:opacity-100 focus-visible:opacity-100"
         onClick={() => void copy()}
       >
@@ -96,6 +98,7 @@ export function Collapsible({
   content: string;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const long = isLongContent(content);
   if (!long) return <>{children}</>;
@@ -118,7 +121,7 @@ export function Collapsible({
         className="mt-1 text-[11px] text-accent-strong hover:underline"
         onClick={() => setExpanded((current) => !current)}
       >
-        {expanded ? "收起" : "展开全文"}
+        {expanded ? t("markdown.collapse") : t("markdown.expand")}
       </button>
     </div>
   );
@@ -131,12 +134,13 @@ export function ThinkingBlock({
   content: string;
   live?: string;
 }) {
+  const { t } = useI18n();
   const text = [content, live ?? ""].filter(Boolean).join("");
   if (!text.trim()) return null;
   return (
     <details className="group mb-2 rounded-lg border border-line-subtle bg-[var(--cd-chat-tool-detail-bg)] px-2.5 py-1.5 text-[12px]">
       <summary className="cursor-pointer list-none text-[11px] text-ink-subtle">
-        思考过程{live ? "（进行中）" : ""}
+        {live ? t("markdown.thinkingLive") : t("markdown.thinking")}
       </summary>
       <div className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink-muted">
         {text}
@@ -145,12 +149,14 @@ export function ThinkingBlock({
   );
 }
 
-export function CopyButton({ text, label = "复制" }: { text: string; label?: string }) {
+export function CopyButton({ text, label }: { text: string; label?: string }) {
+  const { t } = useI18n();
+  const copyLabel = label ?? t("markdown.copy");
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      aria-label={label}
+      aria-label={copyLabel}
       className="flex items-center gap-1 hover:text-ink"
       onClick={() => {
         void copyText(text).then((ok) => {
@@ -161,7 +167,7 @@ export function CopyButton({ text, label = "复制" }: { text: string; label?: s
       }}
     >
       {copied ? <Check size={12} /> : <Copy size={12} />}
-      {copied ? "已复制" : label}
+      {copied ? t("markdown.copied") : copyLabel}
     </button>
   );
 }

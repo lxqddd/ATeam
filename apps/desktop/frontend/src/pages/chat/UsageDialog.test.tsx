@@ -55,7 +55,7 @@ describe("UsageDialog", () => {
     );
 
     expect(await screen.findByText("Alice")).toBeInTheDocument();
-    expect(screen.getByText(/500 \/ 1\.0k \(50%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/500 \/ 1k \(50%\)/)).toBeInTheDocument();
     expect(screen.getAllByText(/1\.5k tokens/).length).toBeGreaterThan(0);
     expect(screen.getByText(/主 Agent/)).toBeInTheDocument();
     expect(screen.getByText("上下文未知")).toBeInTheDocument();

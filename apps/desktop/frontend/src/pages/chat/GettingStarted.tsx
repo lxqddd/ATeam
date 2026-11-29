@@ -5,6 +5,7 @@ import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/interna
 import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice";
 import * as ProviderService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/providerservice";
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
+import { useI18n } from "../../lib/useI18n";
 import { useUiStore } from "../../stores/ui";
 
 type Steps = {
@@ -28,6 +29,7 @@ export function GettingStarted({
   onOpenTeams: () => void;
   onOpenConversation: () => void;
 }) {
+  const { t } = useI18n();
   const sidebarVersion = useUiStore((s) => s.sidebarVersion);
   const [steps, setSteps] = useState<Steps>(EMPTY);
   const [loading, setLoading] = useState(true);
@@ -67,15 +69,19 @@ export function GettingStarted({
   const doneCount = Object.values(steps).filter(Boolean).length;
 
   if (loading) {
-    return <p className="text-center text-[12px] text-ink-subtle">加载中…</p>;
+    return (
+      <p className="text-center text-[12px] text-ink-subtle">
+        {t("common.loading")}
+      </p>
+    );
   }
 
   if (doneCount === 4) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-        <h2 className="text-lg font-semibold">开始一段团队对话</h2>
+        <h2 className="text-lg font-semibold">{t("onboarding.title")}</h2>
         <p className="max-w-sm text-sm text-ink-muted">
-          直接发送消息由主 Agent 分配，或输入 @ 指定成员。
+          {t("onboarding.body")}
         </p>
       </div>
     );
@@ -107,41 +113,45 @@ export function GettingStarted({
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3">
       <div className="text-center">
-        <h2 className="text-lg font-semibold">开始一段团队对话</h2>
+        <h2 className="text-lg font-semibold">{t("onboarding.title")}</h2>
         <p className="mt-1 text-[12px] text-ink-muted">
-          完成下面四步，进度 {doneCount}/4
+          {t("onboarding.progress", { done: doneCount })}
         </p>
       </div>
       <div className="w-full max-w-md space-y-2">
         {steps.provider ? (
           <div className={stepClass(true)}>
             {marker(true, 1)}
-            <span className="flex-1">配置模型供应商</span>
+            <span className="flex-1">{t("onboarding.provider")}</span>
             <Link to="/models" className="text-[11px] underline">
-              查看
+              {t("onboarding.view")}
             </Link>
           </div>
         ) : (
           <Link to="/models" className={stepClass(false)}>
             {marker(false, 1)}
-            <span className="flex-1">配置模型供应商</span>
-            <span className="text-[11px] text-ink-subtle">去配置 →</span>
+            <span className="flex-1">{t("onboarding.provider")}</span>
+            <span className="text-[11px] text-ink-subtle">
+              {t("onboarding.configure")}
+            </span>
           </Link>
         )}
 
         {steps.agent ? (
           <div className={stepClass(true)}>
             {marker(true, 2)}
-            <span className="flex-1">创建 Agent</span>
+            <span className="flex-1">{t("onboarding.agent")}</span>
             <Link to="/agents" className="text-[11px] underline">
-              查看
+              {t("onboarding.view")}
             </Link>
           </div>
         ) : (
           <Link to="/agents" className={stepClass(false)}>
             {marker(false, 2)}
-            <span className="flex-1">创建 Agent</span>
-            <span className="text-[11px] text-ink-subtle">去创建 →</span>
+            <span className="flex-1">{t("onboarding.agent")}</span>
+            <span className="text-[11px] text-ink-subtle">
+              {t("onboarding.create")}
+            </span>
           </Link>
         )}
 
@@ -151,9 +161,9 @@ export function GettingStarted({
           onClick={onOpenTeams}
         >
           {marker(steps.team, 3)}
-          <span className="flex-1">组建团队（1–8 名成员）</span>
+          <span className="flex-1">{t("onboarding.team")}</span>
           <span className="text-[11px] text-ink-subtle">
-            {steps.team ? "查看" : "去创建 →"}
+            {steps.team ? t("onboarding.view") : t("onboarding.create")}
           </span>
         </button>
 
@@ -163,15 +173,17 @@ export function GettingStarted({
           onClick={onOpenConversation}
         >
           {marker(steps.conversation, 4)}
-          <span className="flex-1">创建会话并选择工作目录</span>
+          <span className="flex-1">{t("onboarding.conversation")}</span>
           <span className="text-[11px] text-ink-subtle">
-            {steps.conversation ? "查看" : "去创建 →"}
+            {steps.conversation
+              ? t("onboarding.view")
+              : t("onboarding.create")}
           </span>
         </button>
       </div>
       {steps.conversation && (
         <p className="text-[11px] text-ink-subtle">
-          从左侧会话列表打开已有会话。
+          {t("onboarding.openList")}
         </p>
       )}
     </div>

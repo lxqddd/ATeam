@@ -4,6 +4,7 @@ import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/interna
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
 import type { Agent, Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { Modal } from "../../components/ui/Modal";
+import { useI18n } from "../../lib/useI18n";
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -24,6 +25,7 @@ export function TeamsDialog({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  const { t } = useI18n();
   const [teams, setTeams] = useState<Team[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [form, setForm] = useState<TeamForm | null>(null);
@@ -76,11 +78,11 @@ export function TeamsDialog({
     if (!form) return;
     const name = form.name.trim();
     if (!name) {
-      setError("请填写团队名称");
+      setError(t("teams.validation.name"));
       return;
     }
     if (form.memberIDs.length === 0) {
-      setError("至少选择 1 名成员");
+      setError(t("teams.validation.members"));
       return;
     }
     setBusy(true);
@@ -105,7 +107,7 @@ export function TeamsDialog({
   }
 
   async function remove(team: Team) {
-    if (!window.confirm(`删除团队「${team.name}」？`)) return;
+    if (!window.confirm(t("teams.deleteConfirm", { name: team.name }))) return;
     setBusy(true);
     setError("");
     try {
@@ -135,7 +137,13 @@ export function TeamsDialog({
   }
 
   return (
-    <Modal title={form ? (form.id ? "编辑团队" : "新建团队") : "团队"} onClose={onClose}>
+    <Modal title={
+        form
+          ? form.id
+            ? t("teams.edit")
+            : t("teams.new")
+          : t("teams.title")
+      } onClose={onClose}>
       {error && (
         <div className="mb-3 rounded-md border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
           {error}
@@ -145,11 +153,13 @@ export function TeamsDialog({
       {!form && (
         <div className="space-y-2">
           {loading && teams.length === 0 && (
-            <p className="text-center text-[12px] text-ink-subtle">加载中…</p>
+            <p className="text-center text-[12px] text-ink-subtle">
+              {t("common.loading")}
+            </p>
           )}
           {!loading && teams.length === 0 && (
             <p className="rounded-lg border border-dashed border-line px-3 py-4 text-center text-[12px] text-ink-subtle">
-              还没有团队。团队至少需要 1 名启用的 Agent。
+              {t("teams.empty")}
             </p>
           )}
           {teams.map((team) => (
@@ -162,7 +172,7 @@ export function TeamsDialog({
                 <div className="truncate text-[13px] text-ink">{team.name}</div>
                 <div className="text-[11px] text-ink-subtle">
                   {(team.memberIds ?? [])
-                    .map((id) => agentByID.get(id)?.name ?? "已停用成员")
+                    .map((id) => agentByID.get(id)?.name ?? t("teams.disabledMember"))
                     .join("、")}
                 </div>
               </div>
@@ -177,11 +187,11 @@ export function TeamsDialog({
                   })
                 }
               >
-                编辑
+                {t("teams.editButton")}
               </button>
               <button
                 type="button"
-                aria-label={`删除团队 ${team.name}`}
+                aria-label={t("teams.delete", { name: team.name })}
                 className="grid size-7 place-items-center rounded border border-line text-ink-subtle hover:text-danger"
                 onClick={() => void remove(team)}
               >
@@ -196,11 +206,11 @@ export function TeamsDialog({
             onClick={() => setForm({ name: "", memberIDs: [] })}
           >
             <Plus size={13} />
-            新建团队
+            {t("teams.new")}
           </button>
           {agents.length === 0 && (
             <p className="text-center text-[11px] text-ink-subtle">
-              先在 Agents 页面创建并启用至少一个 Agent。
+              {t("teams.noAgents")}
             </p>
           )}
         </div>
@@ -209,19 +219,21 @@ export function TeamsDialog({
       {form && (
         <div className="space-y-4">
           <label className="block">
-            <span className="mb-1 block text-[12px] text-ink-muted">团队名称</span>
+            <span className="mb-1 block text-[12px] text-ink-muted">
+              {t("teams.name")}
+            </span>
             <input
               className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none"
               value={form.name}
               onChange={(event) =>
                 setForm({ ...form, name: event.target.value })
               }
-              placeholder="例如：登录项目组"
+              placeholder={t("teams.namePlaceholder")}
             />
           </label>
           <div>
             <div className="mb-1 flex items-center justify-between text-[12px] text-ink-muted">
-              <span>成员（1–8 名）</span>
+              <span>{t("teams.members")}</span>
               <span className="text-[11px] text-ink-subtle">
                 {form.memberIDs.length}/8
               </span>
@@ -261,7 +273,7 @@ export function TeamsDialog({
               className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
               onClick={() => setForm(null)}
             >
-              取消
+              {t("common.cancel")}
             </button>
             <button
               type="button"
@@ -269,7 +281,7 @@ export function TeamsDialog({
               className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
               onClick={() => void save()}
             >
-              保存
+              {t("common.save")}
             </button>
           </div>
         </div>

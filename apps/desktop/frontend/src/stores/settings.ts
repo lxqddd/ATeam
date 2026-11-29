@@ -6,11 +6,13 @@ import {
   pickBackground,
   saveBackgroundStyle,
   saveLeadModel,
+  saveLocale,
   saveTheme,
   setBackgroundPreset,
   type AppSettings,
 } from "../lib/api";
 import { applyBackground } from "../lib/background";
+import { isLocale, storeLocale, type Locale } from "../lib/i18n";
 import { useThemeStore } from "./theme";
 
 type SettingsState = {
@@ -18,6 +20,7 @@ type SettingsState = {
   settings: AppSettings | null;
   load: () => Promise<void>;
   setTheme: (pref: ThemePref) => Promise<void>;
+  setLocale: (locale: Locale) => Promise<void>;
   setLeadModel: (modelID: string) => Promise<void>;
   chooseBackground: () => Promise<void>;
   useBackgroundPreset: (path: string) => Promise<void>;
@@ -38,6 +41,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const settings = await loadSettings();
       if (isValidPref(settings.theme)) {
         useThemeStore.getState().setPref(settings.theme);
+      }
+      if (isLocale(settings.locale)) {
+        storeLocale(settings.locale);
       }
       applyBackground({
         path: settings.backgroundPath ?? "",
@@ -66,6 +72,19 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set((state) => ({
       settings: state.settings
         ? { ...state.settings, leadModelId: modelID }
+        : state.settings,
+    }));
+  },
+  setLocale: async (locale) => {
+    storeLocale(locale);
+    try {
+      await saveLocale(locale);
+    } catch {
+      // Keep the local locale if the binding is unavailable.
+    }
+    set((state) => ({
+      settings: state.settings
+        ? { ...state.settings, locale }
         : state.settings,
     }));
   },

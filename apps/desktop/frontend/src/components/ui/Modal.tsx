@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { useI18n } from "../../lib/useI18n";
 
 export function Modal({
   title,
@@ -10,6 +11,7 @@ export function Modal({
   children: ReactNode;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -34,7 +36,7 @@ export function Modal({
           <h2 className="text-[16px] font-semibold text-ink">{title}</h2>
           <button
             type="button"
-            aria-label="关闭"
+            aria-label={t("common.close")}
             className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
             onClick={onClose}
           >

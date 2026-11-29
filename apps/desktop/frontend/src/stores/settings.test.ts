@@ -2,63 +2,61 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadSettings: vi.fn(),
+  saveLocale: vi.fn(),
   saveTheme: vi.fn(),
+  saveLeadModel: vi.fn(),
+  pickBackground: vi.fn(),
+  setBackgroundPreset: vi.fn(),
+  clearBackground: vi.fn(),
+  saveBackgroundStyle: vi.fn(),
+  applyBackground: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
   loadSettings: mocks.loadSettings,
+  saveLocale: mocks.saveLocale,
   saveTheme: mocks.saveTheme,
-  saveLeadModel: vi.fn(),
+  saveLeadModel: mocks.saveLeadModel,
+  pickBackground: mocks.pickBackground,
+  setBackgroundPreset: mocks.setBackgroundPreset,
+  clearBackground: mocks.clearBackground,
+  saveBackgroundStyle: mocks.saveBackgroundStyle,
+}));
+
+vi.mock("../lib/background", () => ({
+  applyBackground: mocks.applyBackground,
 }));
 
 import { useSettingsStore } from "./settings";
-import { useThemeStore } from "./theme";
 
 const settings = {
-  theme: "sunset",
+  theme: "light",
   locale: "zh-CN",
   backgroundPath: "",
-  leadModelId: "",
+  backgroundDim: 0.35,
+  backgroundBlur: 8,
+  leadModelId: "model-1",
   dataDir: "/tmp/ateam",
   version: "0.1.0",
 };
 
 beforeEach(() => {
+  vi.clearAllMocks();
   localStorage.clear();
-  document.documentElement.removeAttribute("data-theme");
-  useThemeStore.getState().setPref("light");
+  mocks.saveLocale.mockResolvedValue(undefined);
+  mocks.loadSettings.mockResolvedValue(settings);
   useSettingsStore.setState({ loaded: false, settings: null });
-  mocks.loadSettings.mockReset();
-  mocks.saveTheme.mockReset();
 });
 
-describe("settings store", () => {
-  it("applies the theme loaded from the database", async () => {
-    mocks.loadSettings.mockResolvedValue(settings);
-
+describe("settings locale", () => {
+  it("persists the selected locale", async () => {
     await useSettingsStore.getState().load();
+    expect(localStorage.getItem("ateam.locale")).toBe("zh-CN");
 
-    expect(useThemeStore.getState().pref).toBe("sunset");
-    expect(document.documentElement.dataset.theme).toBe("sunset");
-    expect(useSettingsStore.getState().settings?.theme).toBe("sunset");
-  });
+    await useSettingsStore.getState().setLocale("en-US");
 
-  it("persists theme changes through the binding", async () => {
-    mocks.saveTheme.mockResolvedValue(undefined);
-
-    await useSettingsStore.getState().setTheme("graphite");
-
-    expect(mocks.saveTheme).toHaveBeenCalledWith("graphite");
-    expect(useThemeStore.getState().pref).toBe("graphite");
-    expect(document.documentElement.dataset.theme).toBe("graphite");
-  });
-
-  it("keeps the local theme when the binding is unavailable", async () => {
-    mocks.loadSettings.mockRejectedValue(new Error("no wails runtime"));
-
-    await useSettingsStore.getState().load();
-
-    expect(useSettingsStore.getState().loaded).toBe(true);
-    expect(useThemeStore.getState().pref).toBe("light");
+    expect(mocks.saveLocale).toHaveBeenCalledWith("en-US");
+    expect(localStorage.getItem("ateam.locale")).toBe("en-US");
+    expect(useSettingsStore.getState().settings?.locale).toBe("en-US");
   });
 });

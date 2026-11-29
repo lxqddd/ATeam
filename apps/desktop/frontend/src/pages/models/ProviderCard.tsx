@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import type { Model, Provider } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import type { ProviderTestResult } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
+import { useI18n } from "../../lib/useI18n";
 
 function IconButton({
   label,
@@ -69,6 +70,7 @@ export function ProviderCard({
   onToggleModel: (model: Model) => void;
   onDeleteModel: (model: Model) => void;
 }) {
+  const { t } = useI18n();
   const status = provider.lastTestStatus ?? "";
 
   return (
@@ -78,11 +80,11 @@ export function ProviderCard({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-[15px] font-semibold text-ink">{provider.name}</h2>
             <span className="rounded-full bg-[var(--cd-color-neutral-soft)] px-2 py-0.5 text-[11px] text-ink-muted">
-              {provider.kind === "preset" ? "预设" : "自定义"}
+              {provider.kind === "preset" ? t("models.card.preset") : t("models.card.custom")}
             </span>
             {!provider.enabled && (
               <span className="rounded-full bg-[var(--cd-color-warning-soft)] px-2 py-0.5 text-[11px] text-[var(--cd-color-warning)]">
-                已停用
+                {t("common.disabled")}
               </span>
             )}
           </div>
@@ -90,28 +92,28 @@ export function ProviderCard({
             {provider.baseUrl || provider.providerKey}
           </p>
           <p className="mt-1 text-[11px] text-ink-subtle">
-            模型 {models.length} ·{" "}
+            {t("models.card.models", { count: models.length })} ·{" "}
             {status === "ok"
-              ? `最近测试通过（${provider.lastTestModel ?? ""}）`
+              ? t("models.card.testOk", { model: provider.lastTestModel ?? "" })
               : status === "error"
-                ? "最近测试失败"
-                : "未测试"}
+                ? t("models.card.testFailed")
+                : t("models.card.untested")}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-1">
-          <IconButton label="设置 Key" icon={KeyRound} onClick={onSetKey} disabled={busy} />
+          <IconButton label={t("models.card.setKey")} icon={KeyRound} onClick={onSetKey} disabled={busy} />
           <IconButton
-            label="测试连通性"
+            label={t("models.card.test")}
             icon={FlaskConical}
             onClick={onTest}
             disabled={busy || models.length === 0}
           />
-          <IconButton label="拉取模型" icon={RefreshCw} onClick={onFetch} disabled={busy} />
-          <IconButton label="添加模型" icon={Plus} onClick={onAddModel} disabled={busy} />
-          <IconButton label="编辑供应商" icon={Pencil} onClick={onEdit} disabled={busy} />
+          <IconButton label={t("models.card.fetch")} icon={RefreshCw} onClick={onFetch} disabled={busy} />
+          <IconButton label={t("models.card.addModel")} icon={Plus} onClick={onAddModel} disabled={busy} />
+          <IconButton label={t("models.card.edit")} icon={Pencil} onClick={onEdit} disabled={busy} />
           <IconButton
-            label="删除供应商"
+            label={t("models.card.delete")}
             icon={Trash2}
             onClick={onDelete}
             disabled={busy}
@@ -123,7 +125,7 @@ export function ProviderCard({
             onClick={onToggleProvider}
             disabled={busy}
           >
-            {provider.enabled ? "停用" : "启用"}
+            {provider.enabled ? t("common.disable") : t("common.enable")}
           </button>
         </div>
       </header>
@@ -138,15 +140,21 @@ export function ProviderCard({
           ].join(" ")}
         >
           {testResult.success
-            ? `测试通过：${testResult.model} · ${testResult.latencyMs}ms · ${testResult.reply ?? ""}`
-            : `测试失败：${testResult.error ?? "未知错误"}`}
+            ? t("models.test.success", {
+                model: testResult.model,
+                latency: testResult.latencyMs,
+                reply: testResult.reply ?? "",
+              })
+            : t("models.test.failure", {
+                error: testResult.error ?? t("common.unknownError"),
+              })}
         </div>
       )}
 
       <div className="mt-3 divide-y divide-line-subtle rounded-lg border border-line-subtle">
         {models.length === 0 ? (
           <div className="p-3 text-[12px] text-ink-subtle">
-            未配置模型。可以拉取模型或手工添加一个。
+            {t("models.card.noModels")}
           </div>
         ) : (
           models.map((model) => (
@@ -162,7 +170,7 @@ export function ProviderCard({
                 </span>
                 {!model.enabled && (
                   <span className="ml-2 text-[11px] text-[var(--cd-color-warning)]">
-                    已停用
+                    {t("common.disabled")}
                   </span>
                 )}
               </div>
@@ -172,15 +180,15 @@ export function ProviderCard({
                   className="text-[11px] text-ink-muted hover:text-ink"
                   onClick={() => onToggleModel(model)}
                 >
-                  {model.enabled ? "停用" : "启用"}
+                  {model.enabled ? t("common.disable") : t("common.enable")}
                 </button>
                 <button
                   type="button"
-                  aria-label={`删除模型 ${model.modelKey}`}
+                  aria-label={t("models.card.deleteModel", { key: model.modelKey })}
                   className="text-[11px] text-ink-subtle hover:text-danger"
                   onClick={() => onDeleteModel(model)}
                 >
-                  删除
+                  {t("common.delete")}
                 </button>
               </div>
             </div>
