@@ -3,12 +3,14 @@
 
 import * as AgentService from "./agentservice.js";
 import * as ChatService from "./chatservice.js";
+import * as ConversationService from "./conversationservice.js";
 import * as ProviderService from "./providerservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as TeamService from "./teamservice.js";
 export {
     AgentService,
     ChatService,
+    ConversationService,
     ProviderService,
     SettingsService,
     TeamService
@@ -16,6 +18,7 @@ export {
 
 export type {
     AgentInput,
+    ConversationView,
     Message,
     ModelInput,
     ProviderInput,

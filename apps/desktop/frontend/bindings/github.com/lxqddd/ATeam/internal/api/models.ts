@@ -13,6 +13,18 @@ export interface AgentInput {
     "enabled": boolean;
 }
 
+export interface ConversationView {
+    "id": string;
+    "teamId": string;
+    "title": string;
+    "workspacePath": string;
+    "archived": boolean;
+    "lastReadSeq": number;
+    "unread": number;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
 export interface Message {
     "id": string;
     "role": string;

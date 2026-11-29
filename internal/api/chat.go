@@ -14,6 +14,7 @@ import (
 
 type ChatService struct {
 	messages       *store.MessageRepo
+	conversations  *store.ConversationRepo
 	conversationID string
 	newRunner      func(ctx context.Context) (*agent.Runner, func(), error)
 	emitFn         func(name string, data any)
@@ -23,11 +24,13 @@ type ChatService struct {
 
 func NewChatService(
 	messages *store.MessageRepo,
+	conversations *store.ConversationRepo,
 	conversationID string,
 	newRunner func(ctx context.Context) (*agent.Runner, func(), error),
 ) *ChatService {
 	return &ChatService{
 		messages:       messages,
+		conversations:  conversations,
 		conversationID: conversationID,
 		newRunner:      newRunner,
 		emitFn:         emitEvent,
@@ -97,6 +100,10 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if s.conversations != nil {
+		_, _ = s.conversations.SetTitleIfEmpty(s.conversationID, text)
+		_ = s.conversations.Touch(s.conversationID)
+	}
 	reply, err := s.messages.Create(
 		s.conversationID, "agent", "__lead__", "", "streaming",
 	)
@@ -152,6 +159,9 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 			}
 		}
 		_ = s.messages.Update(reply.ID, content.String(), status, errText)
+		if s.conversations != nil {
+			_ = s.conversations.Touch(s.conversationID)
+		}
 		reply.Content = content.String()
 		reply.Status = status
 		reply.Error = errText

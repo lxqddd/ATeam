@@ -58,15 +58,19 @@ func main() {
 		log.Fatal(err)
 	}
 	logger.Info("pi models config ready")
-	agentService := api.NewAgentService(store.NewAgentRepo(db), providerRepo, dirs.Avatars)
-	teamService := api.NewTeamService(store.NewTeamRepo(db), store.NewAgentRepo(db))
+	agentRepo := store.NewAgentRepo(db)
+	teamRepo := store.NewTeamRepo(db)
+	conversationRepo := store.NewConversationRepo(db)
+	agentService := api.NewAgentService(agentRepo, providerRepo, dirs.Avatars)
+	teamService := api.NewTeamService(teamRepo, agentRepo)
+	conversationService := api.NewConversationService(conversationRepo, teamRepo)
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
 	// M0 uses the go-run fake agent; M2 replaces this with the bundled pi runtime.
-	chat := api.NewChatService(messages, "__default__", func(ctx context.Context) (*agent.Runner, func(), error) {
+	chat := api.NewChatService(messages, conversationRepo, "__default__", func(ctx context.Context) (*agent.Runner, func(), error) {
 		client, err := pihost.Start(ctx, pihost.Spec{
 			Bin:  "go",
 			Args: []string{"run", "./cmd/fakepi"},
@@ -88,6 +92,7 @@ func main() {
 			application.NewService(providerService),
 			application.NewService(agentService),
 			application.NewService(teamService),
+			application.NewService(conversationService),
 			application.NewService(chat),
 			application.NewServiceWithOptions(avatars, application.ServiceOptions{
 				Route: "/media/avatars",

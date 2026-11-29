@@ -33,7 +33,12 @@ func newTestChatService(
 	if err := store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	return NewChatService(store.NewMessageRepo(db), "__default__", newRunner)
+	return NewChatService(
+		store.NewMessageRepo(db),
+		store.NewConversationRepo(db),
+		"__default__",
+		newRunner,
+	)
 }
 
 func immediateRunner(text string) func(context.Context) (*agent.Runner, func(), error) {
@@ -142,6 +147,36 @@ func TestStopMessageMarksStopped(t *testing.T) {
 	}
 	if messages[len(messages)-1].Status != "stopped" {
 		t.Fatalf("unexpected status: %#v", messages[len(messages)-1])
+	}
+}
+
+func TestSendMessageSetsConversationTitle(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	if err := svc.conversations.Rename("__default__", ""); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	svc.emitFn = func(name string, data any) {
+		if message, ok := data.(Message); ok &&
+			message.Role == "agent" && message.Status == "done" {
+			close(done)
+		}
+	}
+
+	if _, err := svc.SendMessage("hello title"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout")
+	}
+	conversation, err := svc.conversations.Get("__default__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conversation.Title != "hello title" {
+		t.Fatalf("unexpected title: %q", conversation.Title)
 	}
 }
 
