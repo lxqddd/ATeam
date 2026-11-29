@@ -44,7 +44,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("integration"); err != nil {
+	if _, err := svc.SendMessage("__default__", "integration", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -59,7 +59,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		t.Fatalf("unexpected content: %q", content.String())
 	}
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}

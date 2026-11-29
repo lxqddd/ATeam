@@ -1,174 +1,687 @@
-import { useEffect, useState } from "react";
-import { Send, Square, Trash2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, Link } from "react-router-dom";
 import {
-  DeleteMessage,
-  GetMessages,
-  SendMessage,
-  StopMessage,
-} from "../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice";
-import type { Message } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
+  AtSign,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
+import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice";
+import * as ChatService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice";
+import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice";
+import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
+import type {
+  Message,
+  MessageRoute,
+} from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
+import type { Agent } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import {
+  onConversationError,
   onMessageCreated,
   onMessageDelta,
+  onMessageDeleted,
   onMessageUpdated,
+  onRouting,
+  onToolConfirmation,
   type MessagePayload,
+  type ToolConfirmationPayload,
 } from "../../lib/events";
 import { useSettingsStore } from "../../stores/settings";
 
-function toPayload(message: Message): MessagePayload {
+const LEAD_AGENT_ID = "__lead__";
+const FALLBACK_CONVERSATION_ID = "__default__";
+
+type Member = Pick<Agent, "id" | "name" | "role" | "avatarPath">;
+
+type PendingConfirmation = ToolConfirmationPayload & { agentName: string };
+
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause);
+}
+
+function toMessage(payload: MessagePayload, conversationID: string): Message {
   return {
-    id: message.id,
-    role: message.role as MessagePayload["role"],
-    content: message.content,
-    status: message.status,
-    error: message.error,
-    agentId: message.agentId,
-    seq: message.seq,
-    createdAt: message.createdAt,
+    id: payload.id,
+    conversationId: payload.conversationId ?? conversationID,
+    role: payload.role,
+    agentId: payload.agentId,
+    content: payload.content,
+    status: payload.status,
+    error: payload.error,
+    seq: payload.seq ?? 0,
+    createdAt: payload.createdAt ?? "",
   };
 }
 
+function upsert(previous: Message[], incoming: Message): Message[] {
+  const index = previous.findIndex((message) => message.id === incoming.id);
+  if (index < 0) {
+    return [...previous, incoming].sort(
+      (a, b) => (a.seq ?? 0) - (b.seq ?? 0),
+    );
+  }
+  const next = [...previous];
+  next[index] = {
+    ...previous[index],
+    ...incoming,
+    route: incoming.route ?? previous[index].route,
+  };
+  return next;
+}
+
+function AgentAvatar({
+  name,
+  avatarPath,
+  size = 28,
+}: {
+  name: string;
+  avatarPath?: string;
+  size?: number;
+}) {
+  if (avatarPath) {
+    return (
+      <img
+        src={avatarPath}
+        alt=""
+        style={{ width: size, height: size }}
+        className="shrink-0 rounded-full object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      style={{ width: size, height: size }}
+      className="grid shrink-0 place-items-center rounded-full bg-[var(--cd-color-accent-soft)] text-[11px] font-semibold text-accent-strong"
+    >
+      {name.slice(0, 1).toUpperCase() || "A"}
+    </span>
+  );
+}
+
 export function ChatPage() {
-  const [messages, setMessages] = useState<MessagePayload[]>([]);
+  const params = useParams<{ conversationId?: string }>();
+  const routeConversationID = params.conversationId;
+
+  const [defaultConversationID, setDefaultConversationID] = useState("");
+  const [title, setTitle] = useState("");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [members, setMembers] = useState<Member[]>([]);
   const [draft, setDraft] = useState("");
-  const [streamingID, setStreamingID] = useState<string | null>(null);
+  const [mentions, setMentions] = useState<Member[]>([]);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [rerouteFor, setRerouteFor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [streamingIDs, setStreamingIDs] = useState<Set<string>>(new Set());
+  const [routingIDs, setRoutingIDs] = useState<Set<string>>(new Set());
+  const [pendingConfirmations, setPendingConfirmations] = useState<
+    PendingConfirmation[]
+  >([]);
+
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const needsLeadModel = settingsLoaded && !settings?.leadModelId;
 
-  useEffect(() => {
-    let cancelled = false;
+  const memberByID = useMemo(
+    () => new Map(members.map((member) => [member.id, member])),
+    [members],
+  );
 
-    GetMessages()
-      .then((rows) => {
-        if (cancelled) return;
-        setMessages((prev) => {
-          const persisted = (rows ?? []).map(toPayload);
-          const persistedIds = new Set(persisted.map((message) => message.id));
-          return [
-            ...persisted,
-            ...prev.filter((message) => !persistedIds.has(message.id)),
-          ].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0));
-        });
+  function agentName(agentID?: string): string {
+    if (!agentID || agentID === LEAD_AGENT_ID) return "主 Agent";
+    return memberByID.get(agentID)?.name ?? "已停用成员";
+  }
+
+  function agentAvatar(agentID?: string): string | undefined {
+    if (!agentID) return undefined;
+    return memberByID.get(agentID)?.avatarPath;
+  }
+
+  const conversationID = routeConversationID ?? defaultConversationID;
+
+  useEffect(() => {
+    if (routeConversationID) return;
+    let cancelled = false;
+    ChatService.DefaultConversationID()
+      .then((id) => {
+        if (!cancelled) {
+          setDefaultConversationID(id || FALLBACK_CONVERSATION_ID);
+        }
       })
       .catch(() => {
-        // Browser preview has no Wails runtime.
+        if (!cancelled) setDefaultConversationID(FALLBACK_CONVERSATION_ID);
       });
+    return () => {
+      cancelled = true;
+    };
+  }, [routeConversationID]);
 
-    const offCreated = onMessageCreated((message) => {
-      setMessages((prev) => [...prev, message]);
+  useEffect(() => {
+    if (!conversationID) return;
+    let cancelled = false;
+
+    async function load() {
+      const [rows, conversation] = await Promise.all([
+        ChatService.GetMessages(conversationID),
+        ConversationService.GetConversation(conversationID).catch(() => null),
+      ]);
+      if (cancelled) return;
+      const loaded = rows ?? [];
+      setMessages(loaded);
+      setStreamingIDs(
+        new Set(
+          loaded
+            .filter(
+              (message) =>
+                message.role === "agent" && message.status === "streaming",
+            )
+            .map((message) => message.id),
+        ),
+      );
+      if (conversation) {
+        setTitle(conversation.title ?? "");
+        const [team, agents] = await Promise.all([
+          TeamService.GetTeam(conversation.teamId).catch(() => null),
+          AgentService.ListAgents().catch(() => [] as Agent[]),
+        ]);
+        if (cancelled) return;
+        const memberIDs = new Set(team?.memberIds ?? []);
+        const memberRows = (agents ?? [])
+          .filter((agent) => memberIDs.has(agent.id) && agent.enabled)
+          .map((agent) => ({
+            id: agent.id,
+            name: agent.name,
+            role: agent.role,
+            avatarPath: agent.avatarPath,
+          }));
+        setMembers(memberRows);
+        void ConversationService.MarkConversationRead(conversationID, 0).catch(
+          () => {},
+        );
+      }
+    }
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoading(true);
+      setError("");
+      setTitle("");
+      setMessages([]);
+      setMembers([]);
+      setStreamingIDs(new Set());
+      setRoutingIDs(new Set());
+      setPendingConfirmations([]);
+      void load()
+        .catch((cause) => {
+          if (!cancelled) setError(errorText(cause));
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [conversationID]);
+
+  useEffect(() => {
+    if (!conversationID) return;
+
+    function matches(message: MessagePayload): boolean {
+      return !message.conversationId || message.conversationId === conversationID;
+    }
+
+    const offCreated = onMessageCreated((payload) => {
+      if (!matches(payload)) return;
+      const message = toMessage(payload, conversationID);
+      setMessages((previous) => upsert(previous, message));
       if (message.role === "agent" && message.status === "streaming") {
-        setStreamingID(message.id);
+        setStreamingIDs((previous) => new Set(previous).add(message.id));
       }
     });
+
     const offDelta = onMessageDelta(({ messageId, delta }) => {
-      setMessages((prev) =>
-        prev.map((message) =>
+      setMessages((previous) =>
+        previous.map((message) =>
           message.id === messageId
             ? { ...message, content: message.content + delta }
             : message,
         ),
       );
     });
-    const offUpdated = onMessageUpdated((updated) => {
-      setMessages((prev) =>
-        prev.map((message) => (message.id === updated.id ? updated : message)),
+
+    const offUpdated = onMessageUpdated((payload) => {
+      if (!matches(payload)) return;
+      const message = toMessage(payload, conversationID);
+      setMessages((previous) => upsert(previous, message));
+      setStreamingIDs((previous) => {
+        if (message.role !== "agent") return previous;
+        const next = new Set(previous);
+        if (message.status === "streaming") next.add(message.id);
+        else next.delete(message.id);
+        return next;
+      });
+    });
+
+    const offDeleted = onMessageDeleted((messageId) => {
+      setMessages((previous) =>
+        previous.filter((message) => message.id !== messageId),
       );
-      if (updated.role === "agent" && updated.status !== "streaming") {
-        setStreamingID((current) => (current === updated.id ? null : current));
+      setStreamingIDs((previous) => {
+        const next = new Set(previous);
+        next.delete(messageId);
+        return next;
+      });
+    });
+
+    const offRouting = onRouting((event) => {
+      if (event.conversationId !== conversationID) return;
+      setRoutingIDs((previous) => {
+        const next = new Set(previous);
+        if (event.status === "started") next.add(event.userMessageId);
+        else next.delete(event.userMessageId);
+        return next;
+      });
+      if (event.status === "started") return;
+      const route: MessageRoute = {
+        action: event.action ?? "answer",
+        targets: event.targets ?? undefined,
+        reason: event.reason ?? "",
+        fallback: event.fallback ?? false,
+        rerouted: event.rerouted ?? false,
+      };
+      setMessages((previous) =>
+        previous.map((message) =>
+          message.id === event.userMessageId
+            ? { ...message, route }
+            : message,
+        ),
+      );
+    });
+
+    const offConfirmation = onToolConfirmation((event) => {
+      if (event.conversationId !== conversationID) return;
+      setPendingConfirmations((previous) =>
+        previous.some(
+          (pending) =>
+            pending.agentId === event.agentId &&
+            pending.messageId === event.messageId,
+        )
+          ? previous
+          : [...previous, { ...event, agentName: agentName(event.agentId) }],
+      );
+    });
+
+    const offError = onConversationError((event) => {
+      if (event.conversationId && event.conversationId !== conversationID) {
+        return;
       }
+      setError(event.message);
     });
 
     return () => {
-      cancelled = true;
       offCreated();
       offDelta();
       offUpdated();
+      offDeleted();
+      offRouting();
+      offConfirmation();
+      offError();
     };
-  }, []);
+    // agentName only changes with members, which is captured per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationID, memberByID]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages.length, routingIDs]);
+
+  const mentionMatches = useMemo(() => {
+    if (mentionQuery === null) return [];
+    const query = mentionQuery.trim().toLowerCase();
+    return members.filter(
+      (member) =>
+        !mentions.some((selected) => selected.id === member.id) &&
+        (query === "" || member.name.toLowerCase().includes(query)),
+    );
+  }, [mentionQuery, members, mentions]);
+
+  function handleDraftChange(value: string) {
+    setDraft(value);
+    const match = /(^|\s)@([^\s@]*)$/.exec(value);
+    if (match && members.length > 0) {
+      setMentionQuery(match[2]);
+    } else {
+      setMentionQuery(null);
+    }
+  }
+
+  function selectMention(member: Member) {
+    const index = draft.lastIndexOf("@");
+    const trimmed =
+      index >= 0 ? draft.slice(0, index).trimEnd() : draft.trimEnd();
+    setDraft(trimmed ? `${trimmed} ` : "");
+    setMentions((previous) =>
+      previous.some((selected) => selected.id === member.id)
+        ? previous
+        : [...previous, member],
+    );
+    setMentionQuery(null);
+    inputRef.current?.focus();
+  }
+
+  function removeMention(memberID: string) {
+    setMentions((previous) =>
+      previous.filter((member) => member.id !== memberID),
+    );
+  }
 
   async function submit() {
     const text = draft.trim();
-    if (!text || streamingID || needsLeadModel) return;
-    setDraft("");
+    if (!text || !conversationID || sending || needsLeadModel) return;
+    setSending(true);
     setError("");
     try {
-      await SendMessage(text);
+      await ChatService.SendMessage(
+        conversationID,
+        text,
+        mentions.map((member) => member.id),
+      );
+      setDraft("");
+      setMentions([]);
+      setMentionQuery(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
+    } finally {
+      setSending(false);
     }
   }
 
-  async function stop() {
-    if (!streamingID) return;
+  async function stop(messageID: string) {
     try {
-      await StopMessage(streamingID);
+      await ChatService.StopMessage(messageID);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   }
 
-  async function remove(id: string) {
+  async function retry(messageID: string) {
+    setError("");
     try {
-      await DeleteMessage(id);
-      setMessages((prev) => prev.filter((message) => message.id !== id));
+      await ChatService.RetryMessage(messageID);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorText(cause));
     }
   }
+
+  async function remove(messageID: string) {
+    setError("");
+    try {
+      await ChatService.DeleteMessage(messageID);
+      setMessages((previous) =>
+        previous.filter((message) => message.id !== messageID),
+      );
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
+  async function reroute(messageID: string, targetAgentID: string) {
+    setError("");
+    setRerouteFor(null);
+    try {
+      await ChatService.RerouteMessage(messageID, targetAgentID);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
+  async function resolveConfirmation(allow: boolean) {
+    const pending = pendingConfirmations[0];
+    if (!pending) return;
+    setPendingConfirmations((previous) => previous.slice(1));
+    try {
+      await ChatService.ConfirmTools(
+        pending.conversationId,
+        pending.agentId,
+        allow,
+      );
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
+  function routeBar(message: Message) {
+    const routing = routingIDs.has(message.id);
+    if (!message.route && !routing) return null;
+    let label = "";
+    if (routing) {
+      label = "主 Agent 正在分配…";
+    } else if (message.route) {
+      const targets = message.route.targets ?? [];
+      label =
+        message.route.action === "answer"
+          ? "主 Agent 回答"
+          : `主 Agent → ${targets.map((id) => agentName(id)).join("、")}`;
+      if (message.route.fallback) label = "主 Agent 兜底";
+      if (message.route.rerouted) label = `${label} · 换人`;
+      if (message.route.reason) label = `${label} · ${message.route.reason}`;
+    }
+    const reroutable =
+      !routing &&
+      members.length > 0 &&
+      streamingIDs.size > 0 &&
+      message.id === lastUserMessageID;
+
+    return (
+      <div className="mt-1 flex flex-wrap items-center justify-end gap-2 text-[11px] text-ink-subtle">
+        <span className={routing ? "animate-pulse" : ""}>{label}</span>
+        {reroutable && (
+          <button
+            type="button"
+            className="rounded border border-line px-1.5 py-0.5 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+            onClick={() =>
+              setRerouteFor((current) =>
+                current === message.id ? null : message.id,
+              )
+            }
+          >
+            换人回答
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const lastUserMessageID = [...messages]
+    .reverse()
+    .find((message) => message.role === "user")?.id;
+  const pendingConfirmation = pendingConfirmations[0];
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex-1 space-y-3 overflow-y-auto p-6">
-        {messages.length === 0 && (
+      <header className="flex items-center justify-between border-b border-line-subtle px-6 py-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-[15px] font-semibold text-ink">
+            {title || (members.length > 0 ? "团队会话" : "默认会话")}
+          </h1>
+          <p className="mt-0.5 text-[11px] text-ink-subtle">
+            {members.length > 0
+              ? `${members.length} 位成员 · 由主 Agent 分配或 @ 指定`
+              : "主 Agent 负责路由与兜底"}
+          </p>
+        </div>
+        {members.length > 0 && (
+          <div className="flex items-center -space-x-1.5">
+            {members.slice(0, 6).map((member) => (
+              <span key={member.id} title={member.name}>
+                <AgentAvatar
+                  name={member.name}
+                  avatarPath={member.avatarPath}
+                  size={24}
+                />
+              </span>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <div
+        ref={listRef}
+        data-testid="message-list"
+        className="flex-1 space-y-4 overflow-y-auto px-6 py-4"
+      >
+        {loading && (
+          <p className="text-center text-[12px] text-ink-subtle">加载中…</p>
+        )}
+        {!loading && messages.length === 0 && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <h1 className="text-lg font-semibold">Team 会话</h1>
+            <h2 className="text-lg font-semibold">开始一段团队对话</h2>
             <p className="max-w-sm text-sm text-ink-muted">
-              发送一条消息，假 Agent 会流式回复；M2 接入真实 pi 运行时与团队路由。
+              {members.length > 0
+                ? "直接发送消息由主 Agent 分配，或输入 @ 指定成员。"
+                : "先配置主 Agent 模型，再开始对话。"}
             </p>
           </div>
         )}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={
-              message.role === "user"
-                ? "ml-auto max-w-[70%] rounded-lg bg-[var(--cd-color-user-msg)] px-3 py-2 text-[13px] text-ink"
-                : "max-w-[80%] rounded-lg bg-sunken px-3 py-2 text-[13px] text-ink"
-            }
-          >
-            {message.role === "agent" && (
-              <div className="mb-1 text-[11px] font-medium text-ink-subtle">
-                Agent
+        {messages.map((message) =>
+          message.role === "user" ? (
+            <div key={message.id} className="flex flex-col items-end gap-1">
+              <div className="max-w-[70%] rounded-lg bg-[var(--cd-color-user-msg)] px-3 py-2 text-[13px] text-ink">
+                <div className="whitespace-pre-wrap">{message.content}</div>
+                {message.status === "pending" && (
+                  <div className="mt-1 text-[11px] text-ink-subtle">排队中</div>
+                )}
               </div>
-            )}
-            <div className="whitespace-pre-wrap">
-              {message.content}
-              {message.status === "streaming" && (
-                <span className="ml-0.5 inline-block animate-pulse">▍</span>
+              {routeBar(message)}
+              {rerouteFor === message.id && (
+                <div className="flex max-w-[70%] flex-wrap justify-end gap-1">
+                  {members.map((member) => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                      onClick={() => void reroute(message.id, member.id)}
+                    >
+                      {member.name}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                    onClick={() => void reroute(message.id, LEAD_AGENT_ID)}
+                  >
+                    主 Agent
+                  </button>
+                </div>
+              )}
+              {message.status !== "streaming" && (
+                <button
+                  type="button"
+                  aria-label="删除消息"
+                  className="flex items-center gap-1 text-[11px] text-ink-subtle hover:text-danger"
+                  onClick={() => void remove(message.id)}
+                >
+                  <Trash2 size={12} />
+                  删除
+                </button>
               )}
             </div>
-            {message.error && (
-              <div className="mt-1 text-[11px] text-danger">{message.error}</div>
-            )}
-            <button
-              type="button"
-              aria-label="删除消息"
-              className="mt-1 flex items-center gap-1 text-[11px] text-ink-subtle hover:text-danger"
-              onClick={() => void remove(message.id)}
-            >
-              <Trash2 size={12} />
-              删除
-            </button>
-          </div>
-        ))}
+          ) : (
+            <div key={message.id} className="flex items-start gap-2">
+              <AgentAvatar
+                name={agentName(message.agentId)}
+                avatarPath={agentAvatar(message.agentId)}
+              />
+              <div className="min-w-0 max-w-[80%]">
+                <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-subtle">
+                  <span className="font-medium text-ink-muted">
+                    {agentName(message.agentId)}
+                  </span>
+                  {message.status === "streaming" && (
+                    <span className="animate-pulse">正在输入…</span>
+                  )}
+                </div>
+                <div className="rounded-lg bg-sunken px-3 py-2 text-[13px] text-ink">
+                  <div className="whitespace-pre-wrap">
+                    {message.content}
+                    {message.status === "streaming" && (
+                      <span className="ml-0.5 inline-block animate-pulse">▍</span>
+                    )}
+                  </div>
+                  {message.error && (
+                    <div className="mt-1 text-[11px] text-danger">
+                      {message.error}
+                    </div>
+                  )}
+                </div>
+                <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-subtle">
+                  {message.status === "streaming" && (
+                    <button
+                      type="button"
+                      aria-label="停止"
+                      className="flex items-center gap-1 hover:text-ink"
+                      onClick={() => void stop(message.id)}
+                    >
+                      <Square size={12} />
+                      停止
+                    </button>
+                  )}
+                  {(message.status === "error" ||
+                    message.status === "stopped") &&
+                    message.agentId && (
+                      <button
+                        type="button"
+                        aria-label="重试"
+                        className="flex items-center gap-1 hover:text-ink"
+                        onClick={() => void retry(message.id)}
+                      >
+                        <RotateCcw size={12} />
+                        重试
+                      </button>
+                    )}
+                  {message.status !== "streaming" && (
+                    <button
+                      type="button"
+                      aria-label="删除消息"
+                      className="flex items-center gap-1 hover:text-danger"
+                      onClick={() => void remove(message.id)}
+                    >
+                      <Trash2 size={12} />
+                      删除
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          ),
+        )}
       </div>
 
       <div className="border-t border-line-subtle p-3">
-        {error && <div className="mb-2 text-[12px] text-danger">{error}</div>}
+        {error && (
+          <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
+            <span>{error}</span>
+            <button
+              type="button"
+              aria-label="关闭错误"
+              onClick={() => setError("")}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
         {needsLeadModel ? (
           <div className="rounded-lg border border-[var(--cd-color-warning-border)] bg-[var(--cd-color-warning-soft)] px-3 py-2 text-[12px] text-[var(--cd-color-warning)]">
             先配置主 Agent 模型才能开始会话。
@@ -177,42 +690,161 @@ export function ChatPage() {
             </Link>
           </div>
         ) : (
-          <div className="flex items-end gap-2 rounded-lg border border-line bg-raised p-2">
-          <textarea
-            className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-subtle"
-            placeholder="发消息，输入 @ 指定 Agent（M2 启用）"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void submit();
-              }
-            }}
-          />
-          {streamingID ? (
-            <button
-              type="button"
-              aria-label="停止"
-              className="grid size-8 place-items-center rounded-md border border-line text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-              onClick={() => void stop()}
-            >
-              <Square size={14} />
-            </button>
-          ) : (
-            <button
-              type="button"
-              aria-label="发送"
-              disabled={!draft.trim()}
-              className="grid size-8 place-items-center rounded-md bg-accent text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
-              onClick={() => void submit()}
-            >
-              <Send size={15} />
-            </button>
-          )}
-        </div>
+          <div className="relative">
+            {mentionQuery !== null && mentionMatches.length > 0 && (
+              <div
+                role="listbox"
+                aria-label="成员补全"
+                className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-raised shadow-[var(--cd-shadow-md)]"
+              >
+                {mentionMatches.map((member) => (
+                  <button
+                    key={member.id}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-ink hover:bg-[var(--cd-color-nav-bg)]"
+                    onClick={() => selectMention(member)}
+                  >
+                    <AgentAvatar
+                      name={member.name}
+                      avatarPath={member.avatarPath}
+                      size={20}
+                    />
+                    <span className="truncate">{member.name}</span>
+                    {member.role && (
+                      <span className="ml-auto text-[11px] text-ink-subtle">
+                        {member.role}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {mentions.length > 0 && (
+              <div className="mb-1.5 flex flex-wrap gap-1">
+                {mentions.map((member) => (
+                  <span
+                    key={member.id}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--cd-color-accent-soft)] px-2 py-0.5 text-[11px] text-accent-strong"
+                  >
+                    @{member.name}
+                    <button
+                      type="button"
+                      aria-label={`移除 ${member.name}`}
+                      onClick={() => removeMention(member.id)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-end gap-2 rounded-lg border border-line bg-raised p-2">
+              <button
+                type="button"
+                aria-label="提及成员"
+                title="提及成员"
+                disabled={members.length === 0}
+                className="grid size-8 shrink-0 place-items-center rounded-md text-ink-subtle hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-30"
+                onClick={() => {
+                  const next = `${draft}${draft && !draft.endsWith(" ") ? " " : ""}@`;
+                  setDraft(next);
+                  setMentionQuery("");
+                  inputRef.current?.focus();
+                }}
+              >
+                <AtSign size={15} />
+              </button>
+              <textarea
+                ref={inputRef}
+                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-subtle"
+                placeholder={
+                  members.length > 0
+                    ? "发消息，输入 @ 指定 Agent"
+                    : "发消息，由主 Agent 分配"
+                }
+                value={draft}
+                onChange={(event) => handleDraftChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setMentionQuery(null);
+                    return;
+                  }
+                  if (
+                    (event.key === "Enter" || event.key === "Tab") &&
+                    !event.shiftKey &&
+                    mentionQuery !== null &&
+                    mentionMatches.length > 0
+                  ) {
+                    event.preventDefault();
+                    selectMention(mentionMatches[0]);
+                    return;
+                  }
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                aria-label="发送"
+                disabled={!draft.trim() || sending}
+                className="grid size-8 place-items-center rounded-md bg-accent text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
+                onClick={() => void submit()}
+              >
+                <Send size={15} />
+              </button>
+            </div>
+            <div className="mt-1 px-1 text-[11px] text-ink-subtle">
+              {streamingIDs.size > 0
+                ? "当前轮进行中，新消息会排队。"
+                : mentions.length > 0
+                  ? `将直接询问 ${mentions.map((member) => member.name).join("、")}`
+                  : "由主 Agent 分配"}
+            </div>
+          </div>
         )}
       </div>
+
+      {pendingConfirmation && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="完整工具确认"
+          className="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-4 shadow-[var(--cd-shadow-lg)]">
+            <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
+              <ShieldAlert size={16} />
+              允许完整工具？
+            </div>
+            <p className="mt-2 text-[12px] text-ink-muted">
+              {pendingConfirmation.agentName} 将可以读取、写入文件并执行命令。
+              确认只对本会话中的这个 Agent 生效。
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                onClick={() => void resolveConfirmation(false)}
+              >
+                拒绝
+              </button>
+              <button
+                type="button"
+                className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)]"
+                onClick={() => void resolveConfirmation(true)}
+              >
+                允许
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

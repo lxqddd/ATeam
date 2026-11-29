@@ -70,7 +70,7 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("hello"); err != nil {
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -96,7 +96,7 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 	}
 	mu.Unlock()
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestStopMessageMarksStopped(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("hello"); err != nil {
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	if agentID == "" {
@@ -144,7 +144,7 @@ func TestStopMessageMarksStopped(t *testing.T) {
 		t.Fatal("timeout waiting for stopped status")
 	}
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +166,7 @@ func TestSendMessageSetsConversationTitle(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("hello title"); err != nil {
+	if _, err := svc.SendMessage("__default__", "hello title", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -200,7 +200,7 @@ func TestSendMessagePersistsToolCalls(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("hello"); err != nil {
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -208,7 +208,7 @@ func TestSendMessagePersistsToolCalls(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout")
 	}
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestDeleteMessageHidesFromHistory(t *testing.T) {
 		}
 	}
 
-	if _, err := svc.SendMessage("hello"); err != nil {
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -239,14 +239,14 @@ func TestDeleteMessageHidesFromHistory(t *testing.T) {
 		t.Fatal("timeout")
 	}
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.DeleteMessage(messages[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	messages, err = svc.GetMessages()
+	messages, err = svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -216,7 +216,7 @@ func TestMentionsRunAgentsInParallel(t *testing.T) {
 	)
 	events := attachChatEvents(env.svc)
 
-	userID, err := env.svc.SendMessageWithMentions("帮我看看", []string{"a", "b"})
+	userID, err := env.svc.SendMessage("__default__", "帮我看看", []string{"a", "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestMentionsRunAgentsInParallel(t *testing.T) {
 	if routeCalled {
 		t.Fatal("router must be skipped when agents are mentioned")
 	}
-	messages, err := env.svc.GetMessages()
+	messages, err := env.svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,17 +263,17 @@ func TestQueueDispatchesNextRound(t *testing.T) {
 	}, newRunner)
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessage("first"); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "first", nil); err != nil {
 		t.Fatal(err)
 	}
 	firstCreated := waitMessage(t, events.created)
 	firstRun := <-runs
 
-	secondID, err := env.svc.SendMessage("second")
+	secondID, err := env.svc.SendMessage("__default__", "second", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	messages, err := env.svc.GetMessages()
+	messages, err := env.svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestRetryReusesFailedMessage(t *testing.T) {
 	)
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessage("retry me"); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "retry me", nil); err != nil {
 		t.Fatal(err)
 	}
 	failed := waitMessage(t, events.updated)
@@ -341,7 +341,7 @@ func TestRetryReusesFailedMessage(t *testing.T) {
 	if recovered.ID != failed.ID || recovered.Content != "recovered" {
 		t.Fatalf("retry did not reuse message: %#v", recovered)
 	}
-	messages, err := env.svc.GetMessages()
+	messages, err := env.svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +368,7 @@ func TestRerouteCancelsOldTarget(t *testing.T) {
 	)
 	events := attachChatEvents(env.svc)
 
-	userID, err := env.svc.SendMessage("design")
+	userID, err := env.svc.SendMessage("__default__", "design", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestRerouteCancelsOldTarget(t *testing.T) {
 	completeRun(runB, "done")
 	waitMessage(t, events.done)
 
-	messages, err := env.svc.GetMessages()
+	messages, err := env.svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +411,7 @@ func TestStopSingleParallelReply(t *testing.T) {
 	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessageWithMentions("both", []string{"a", "b"}); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "both", []string{"a", "b"}); err != nil {
 		t.Fatal(err)
 	}
 	first := waitMessage(t, events.created)
@@ -466,7 +466,7 @@ func TestRerouteToLead(t *testing.T) {
 	)
 	events := attachChatEvents(env.svc)
 
-	userID, err := env.svc.SendMessage("design")
+	userID, err := env.svc.SendMessage("__default__", "design", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +487,7 @@ func TestRerouteToLead(t *testing.T) {
 	completeRun(leadRun, "lead answer")
 	waitMessage(t, events.done)
 
-	messages, err := env.svc.GetMessages()
+	messages, err := env.svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +512,7 @@ func TestToolConfirmationOnlyBlocksFullAgent(t *testing.T) {
 		immediateChatRunner("ok"))
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessageWithMentions("go", []string{"a", "c"}); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "go", []string{"a", "c"}); err != nil {
 		t.Fatal(err)
 	}
 	var createdA, createdC Message
@@ -558,7 +558,7 @@ func TestToolConfirmationOnlyBlocksFullAgent(t *testing.T) {
 	}
 
 	// The confirmation is remembered for the next run of the same agent.
-	if _, err := env.svc.SendMessageWithMentions("again", []string{"c"}); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "again", []string{"c"}); err != nil {
 		t.Fatal(err)
 	}
 	if done := waitMessage(t, events.done); done.AgentID != "c" {
@@ -576,7 +576,7 @@ func TestToolConfirmationDeniedStopsAgent(t *testing.T) {
 	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessageWithMentions("go", []string{"c"}); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "go", []string{"c"}); err != nil {
 		t.Fatal(err)
 	}
 	waitMessage(t, events.confirm)
@@ -601,7 +601,7 @@ func TestReadonlyToolsSkipConfirmation(t *testing.T) {
 	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
 	events := attachChatEvents(env.svc)
 
-	if _, err := env.svc.SendMessageWithMentions("go", []string{"d"}); err != nil {
+	if _, err := env.svc.SendMessage("__default__", "go", []string{"d"}); err != nil {
 		t.Fatal(err)
 	}
 	run := <-runs

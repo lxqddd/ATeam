@@ -2,6 +2,7 @@ import { Events } from "@wailsio/runtime";
 
 export type MessagePayload = {
   id: string;
+  conversationId?: string;
   role: "user" | "agent" | "system";
   content: string;
   status: string;
@@ -15,6 +16,28 @@ export type DeltaPayload = {
   messageId: string;
   kind: string;
   delta: string;
+};
+
+export type RoutingPayload = {
+  conversationId: string;
+  userMessageId: string;
+  status: string;
+  action?: string;
+  targets?: string[] | null;
+  reason?: string;
+  fallback?: boolean;
+  rerouted?: boolean;
+};
+
+export type ToolConfirmationPayload = {
+  conversationId: string;
+  agentId: string;
+  messageId: string;
+};
+
+export type ErrorPayload = {
+  conversationId?: string;
+  message: string;
 };
 
 type Unsubscribe = () => void;
@@ -38,5 +61,36 @@ export function onMessageUpdated(
 ): Unsubscribe {
   return Events.On("conversation:message-updated", (event) => {
     cb(event.data as MessagePayload);
+  });
+}
+
+export function onMessageDeleted(
+  cb: (messageId: string) => void,
+): Unsubscribe {
+  return Events.On("conversation:message-deleted", (event) => {
+    const payload = event.data as { messageId?: string };
+    if (payload?.messageId) cb(payload.messageId);
+  });
+}
+
+export function onRouting(cb: (event: RoutingPayload) => void): Unsubscribe {
+  return Events.On("conversation:routing", (event) => {
+    cb(event.data as RoutingPayload);
+  });
+}
+
+export function onToolConfirmation(
+  cb: (event: ToolConfirmationPayload) => void,
+): Unsubscribe {
+  return Events.On("conversation:tool-confirmation", (event) => {
+    cb(event.data as ToolConfirmationPayload);
+  });
+}
+
+export function onConversationError(
+  cb: (event: ErrorPayload) => void,
+): Unsubscribe {
+  return Events.On("conversation:error", (event) => {
+    cb(event.data as ErrorPayload);
   });
 }

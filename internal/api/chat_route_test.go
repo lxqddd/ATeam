@@ -141,7 +141,7 @@ func TestChatRoutesToDelegatedAgent(t *testing.T) {
 		originalEmit(name, data)
 	}
 
-	userID, err := svc.SendMessage("帮我设计架构")
+	userID, err := svc.SendMessage("__default__", "帮我设计架构", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestChatRoutesToDelegatedAgent(t *testing.T) {
 		t.Fatalf("reply agent = %q, want a", reply.AgentID)
 	}
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestChatFallsBackToLeadWhenRouterFails(t *testing.T) {
 	)
 	done := captureDone(svc)
 
-	if _, err := svc.SendMessage("帮我看看"); err != nil {
+	if _, err := svc.SendMessage("__default__", "帮我看看", nil); err != nil {
 		t.Fatal(err)
 	}
 	reply := waitForAgentDone(t, done)
@@ -204,7 +204,7 @@ func TestChatFallsBackToLeadWhenRouterFails(t *testing.T) {
 		t.Fatalf("reply agent = %q, want __lead__", reply.AgentID)
 	}
 
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,14 +237,14 @@ func TestChatFallsBackToLeadForInvalidTarget(t *testing.T) {
 	)
 	done := captureDone(svc)
 
-	if _, err := svc.SendMessage("帮我看看"); err != nil {
+	if _, err := svc.SendMessage("__default__", "帮我看看", nil); err != nil {
 		t.Fatal(err)
 	}
 	reply := waitForAgentDone(t, done)
 	if reply.AgentID != "__lead__" {
 		t.Fatalf("reply agent = %q, want __lead__", reply.AgentID)
 	}
-	messages, err := svc.GetMessages()
+	messages, err := svc.GetMessages("__default__")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestChatSkipsRoutingWhenTeamHasNoMembers(t *testing.T) {
 	)
 	done := captureDone(svc)
 
-	if _, err := svc.SendMessage("帮我看看"); err != nil {
+	if _, err := svc.SendMessage("__default__", "帮我看看", nil); err != nil {
 		t.Fatal(err)
 	}
 	reply := waitForAgentDone(t, done)

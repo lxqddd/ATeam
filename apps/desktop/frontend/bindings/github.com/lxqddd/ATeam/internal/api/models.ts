@@ -27,6 +27,7 @@ export interface ConversationView {
 
 export interface Message {
     "id": string;
+    "conversationId": string;
     "role": string;
     "agentId"?: string;
     "content": string;

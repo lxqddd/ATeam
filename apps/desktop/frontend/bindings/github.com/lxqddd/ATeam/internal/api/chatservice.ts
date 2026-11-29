@@ -13,12 +13,16 @@ export function ConfirmTools(conversationID: string, agentID: string, allow: boo
     return $Call.ByID(658175383, conversationID, agentID, allow);
 }
 
+export function DefaultConversationID(): $CancellablePromise<string> {
+    return $Call.ByID(1060631127);
+}
+
 export function DeleteMessage(messageID: string): $CancellablePromise<void> {
     return $Call.ByID(3885901590, messageID);
 }
 
-export function GetMessages(): $CancellablePromise<$models.Message[] | null> {
-    return $Call.ByID(1526986756);
+export function GetMessages(conversationID: string): $CancellablePromise<$models.Message[] | null> {
+    return $Call.ByID(1526986756, conversationID);
 }
 
 export function RerouteMessage(userMessageID: string, targetAgentID: string): $CancellablePromise<void> {
@@ -29,12 +33,8 @@ export function RetryMessage(messageID: string): $CancellablePromise<void> {
     return $Call.ByID(2625181509, messageID);
 }
 
-export function SendMessage(text: string): $CancellablePromise<string> {
-    return $Call.ByID(2608360681, text);
-}
-
-export function SendMessageWithMentions(text: string, mentions: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(2779303930, text, mentions);
+export function SendMessage(conversationID: string, text: string, mentions: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(2608360681, conversationID, text, mentions);
 }
 
 export function StopMessage(messageID: string): $CancellablePromise<void> {

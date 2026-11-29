@@ -53,8 +53,8 @@ type ChatService struct {
 
 	mu            sync.Mutex
 	active        map[string]context.CancelFunc
-	round         *roundState
-	queue         []queuedMessage
+	rounds        map[string]*roundState
+	queues        map[string][]queuedMessage
 	confirmations map[string]*toolConfirmation
 }
 
@@ -65,6 +65,7 @@ type queuedMessage struct {
 }
 
 type roundState struct {
+	conversationID   string
 	user             store.Message
 	text             string
 	mentions         []string
@@ -93,6 +94,8 @@ func NewChatService(opts ChatOptions) *ChatService {
 		setToolsConfirmed: opts.SetToolsConfirmed,
 		emitFn:            emitEvent,
 		active:            map[string]context.CancelFunc{},
+		rounds:            map[string]*roundState{},
+		queues:            map[string][]queuedMessage{},
 		confirmations:     map[string]*toolConfirmation{},
 	}
 }
@@ -113,16 +116,17 @@ type MessageRoute struct {
 }
 
 type Message struct {
-	ID          string        `json:"id"`
-	Role        string        `json:"role"`
-	AgentID     string        `json:"agentId,omitempty"`
-	Content     string        `json:"content"`
-	ContentJSON string        `json:"contentJson,omitempty"`
-	Status      string        `json:"status"`
-	Error       string        `json:"error,omitempty"`
-	Seq         int64         `json:"seq"`
-	Route       *MessageRoute `json:"route,omitempty"`
-	CreatedAt   string        `json:"createdAt"`
+	ID             string        `json:"id"`
+	ConversationID string        `json:"conversationId"`
+	Role           string        `json:"role"`
+	AgentID        string        `json:"agentId,omitempty"`
+	Content        string        `json:"content"`
+	ContentJSON    string        `json:"contentJson,omitempty"`
+	Status         string        `json:"status"`
+	Error          string        `json:"error,omitempty"`
+	Seq            int64         `json:"seq"`
+	Route          *MessageRoute `json:"route,omitempty"`
+	CreatedAt      string        `json:"createdAt"`
 }
 
 type Delta struct {
@@ -155,15 +159,16 @@ type MessagePartEvent struct {
 
 func toAPIMessage(message store.Message) Message {
 	out := Message{
-		ID:          message.ID,
-		Role:        message.Role,
-		AgentID:     message.AgentID,
-		Content:     message.Content,
-		ContentJSON: message.ContentJSON,
-		Status:      message.Status,
-		Error:       message.Error,
-		Seq:         message.Seq,
-		CreatedAt:   message.CreatedAt,
+		ID:             message.ID,
+		ConversationID: message.ConversationID,
+		Role:           message.Role,
+		AgentID:        message.AgentID,
+		Content:        message.Content,
+		ContentJSON:    message.ContentJSON,
+		Status:         message.Status,
+		Error:          message.Error,
+		Seq:            message.Seq,
+		CreatedAt:      message.CreatedAt,
 	}
 	if message.RouteJSON != "" {
 		var route MessageRoute
@@ -174,8 +179,8 @@ func toAPIMessage(message store.Message) Message {
 	return out
 }
 
-func (s *ChatService) GetMessages() ([]Message, error) {
-	rows, err := s.messages.List(s.conversationID)
+func (s *ChatService) GetMessages(conversationID string) ([]Message, error) {
+	rows, err := s.messages.List(conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -186,55 +191,55 @@ func (s *ChatService) GetMessages() ([]Message, error) {
 	return out, nil
 }
 
+func (s *ChatService) DefaultConversationID() string {
+	return s.conversationID
+}
+
 func (s *ChatService) routingEnabled() bool {
 	return s.members != nil && s.router != nil
 }
 
-func (s *ChatService) SendMessage(text string) (string, error) {
-	return s.sendMessage(text, nil)
-}
-
-func (s *ChatService) SendMessageWithMentions(
-	text string, mentions []string,
+func (s *ChatService) SendMessage(
+	conversationID, text string, mentions []string,
 ) (string, error) {
-	return s.sendMessage(text, mentions)
-}
-
-func (s *ChatService) sendMessage(text string, mentions []string) (string, error) {
+	if strings.TrimSpace(conversationID) == "" {
+		return "", fmt.Errorf("conversation is required")
+	}
 	if strings.TrimSpace(text) == "" {
 		return "", fmt.Errorf("message is empty")
 	}
 	if len([]rune(text)) > 32000 {
 		return "", fmt.Errorf("message exceeds 32000 characters")
 	}
-	resolved, err := s.resolveMentions(mentions)
+	resolved, err := s.resolveMentions(conversationID, mentions)
 	if err != nil {
 		return "", err
 	}
 
 	s.mu.Lock()
-	queued := s.round != nil
+	queued := s.rounds[conversationID] != nil
 	status := "done"
 	if queued {
 		status = "pending"
 	}
-	user, err := s.messages.Create(s.conversationID, "user", "", text, status)
+	user, err := s.messages.Create(conversationID, "user", "", text, status)
 	if err != nil {
 		s.mu.Unlock()
 		return "", err
 	}
 	if s.conversations != nil {
-		_, _ = s.conversations.SetTitleIfEmpty(s.conversationID, text)
-		_ = s.conversations.Touch(s.conversationID)
+		_, _ = s.conversations.SetTitleIfEmpty(conversationID, text)
+		_ = s.conversations.Touch(conversationID)
 	}
 	var round *roundState
 	if queued {
-		s.queue = append(s.queue, queuedMessage{
-			user: user, text: text, mentions: resolved,
-		})
+		s.queues[conversationID] = append(
+			s.queues[conversationID],
+			queuedMessage{user: user, text: text, mentions: resolved},
+		)
 	} else {
-		round = newRound(user, text, resolved)
-		s.round = round
+		round = newRound(conversationID, user, text, resolved)
+		s.rounds[conversationID] = round
 	}
 	s.mu.Unlock()
 
@@ -249,14 +254,16 @@ func (s *ChatService) sendMessage(text string, mentions []string) (string, error
 	return user.ID, nil
 }
 
-func (s *ChatService) resolveMentions(mentions []string) ([]string, error) {
+func (s *ChatService) resolveMentions(
+	conversationID string, mentions []string,
+) ([]string, error) {
 	if len(mentions) == 0 {
 		return nil, nil
 	}
 	if s.members == nil {
 		return nil, fmt.Errorf("team routing is not configured")
 	}
-	members, err := s.members(s.conversationID)
+	members, err := s.members(conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -280,8 +287,11 @@ func (s *ChatService) resolveMentions(mentions []string) ([]string, error) {
 	return resolved, nil
 }
 
-func newRound(user store.Message, text string, mentions []string) *roundState {
+func newRound(
+	conversationID string, user store.Message, text string, mentions []string,
+) *roundState {
 	return &roundState{
+		conversationID:   conversationID,
 		user:             user,
 		text:             text,
 		mentions:         mentions,
@@ -294,7 +304,7 @@ func newRound(user store.Message, text string, mentions []string) *roundState {
 func (s *ChatService) beginRound(round *roundState) {
 	var route MessageRoute
 	if s.routingEnabled() {
-		s.emitRoute(round.user.ID, "started", MessageRoute{})
+		s.emitRoute(round.conversationID, round.user.ID, "started", MessageRoute{})
 	}
 
 	switch {
@@ -305,12 +315,12 @@ func (s *ChatService) beginRound(round *roundState) {
 			Reason:  "用户直接指定",
 		}
 	case s.routingEnabled():
-		route = s.decideRoute(round.user, round.text)
+		route = s.decideRoute(round.conversationID, round.user, round.text)
 	default:
-		agentID, err := s.responder(s.conversationID)
+		agentID, err := s.responder(round.conversationID)
 		if err != nil {
 			s.emitFn("conversation:error", map[string]string{
-				"conversationId": s.conversationID,
+				"conversationId": round.conversationID,
 				"message":        err.Error(),
 			})
 			s.finishPending(round)
@@ -327,7 +337,7 @@ func (s *ChatService) beginRound(round *roundState) {
 		if payload, err := json.Marshal(route); err == nil {
 			_ = s.messages.SetRoute(round.user.ID, string(payload))
 		}
-		s.emitRoute(round.user.ID, "done", route)
+		s.emitRoute(round.conversationID, round.user.ID, "done", route)
 	}
 	for _, target := range route.targets() {
 		s.startReply(round, target, round.text)
@@ -336,10 +346,10 @@ func (s *ChatService) beginRound(round *roundState) {
 }
 
 func (s *ChatService) emitRoute(
-	userMessageID, status string, route MessageRoute,
+	conversationID, userMessageID, status string, route MessageRoute,
 ) {
 	s.emitFn("conversation:routing", RoutingEvent{
-		ConversationID: s.conversationID,
+		ConversationID: conversationID,
 		UserMessageID:  userMessageID,
 		Status:         status,
 		Action:         route.Action,
@@ -357,8 +367,10 @@ func (r MessageRoute) targets() []string {
 	return []string{leadAgentID}
 }
 
-func (s *ChatService) decideRoute(user store.Message, text string) MessageRoute {
-	members, err := s.members(s.conversationID)
+func (s *ChatService) decideRoute(
+	conversationID string, user store.Message, text string,
+) MessageRoute {
+	members, err := s.members(conversationID)
 	if err != nil {
 		return fallbackRoute("读取团队成员失败，由主 Agent 回答", err)
 	}
@@ -381,7 +393,7 @@ func (s *ChatService) decideRoute(user store.Message, text string) MessageRoute 
 		}
 	}
 
-	recent, err := s.messages.List(s.conversationID)
+	recent, err := s.messages.List(conversationID)
 	if err != nil {
 		return fallbackRoute("读取会话历史失败，由主 Agent 回答", err)
 	}
@@ -391,7 +403,7 @@ func (s *ChatService) decideRoute(user store.Message, text string) MessageRoute 
 			history = append(history, message)
 		}
 	}
-	previous, _ := s.messages.LastAgentID(s.conversationID)
+	previous, _ := s.messages.LastAgentID(conversationID)
 	prompt := BuildRouterPrompt(roster, history, names, text, previous)
 
 	ctx, cancel := context.WithTimeout(context.Background(), routeTimeout)
@@ -426,7 +438,7 @@ func fallbackRoute(reason string, err error) MessageRoute {
 
 func (s *ChatService) startReply(round *roundState, agentID, text string) {
 	s.mu.Lock()
-	if s.round != round {
+	if s.rounds[round.conversationID] != round {
 		s.mu.Unlock()
 		return
 	}
@@ -437,11 +449,11 @@ func (s *ChatService) startReply(round *roundState, agentID, text string) {
 
 func (s *ChatService) createAndLaunch(round *roundState, agentID, text string) {
 	reply, err := s.messages.Create(
-		s.conversationID, "agent", agentID, "", "streaming",
+		round.conversationID, "agent", agentID, "", "streaming",
 	)
 	if err != nil {
 		s.emitFn("conversation:error", map[string]string{
-			"conversationId": s.conversationID,
+			"conversationId": round.conversationID,
 			"message":        err.Error(),
 		})
 		s.finishPending(round)
@@ -456,7 +468,7 @@ func (s *ChatService) launchReply(
 ) {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	s.mu.Lock()
-	if s.round != round {
+	if s.rounds[round.conversationID] != round {
 		s.mu.Unlock()
 		cancel()
 		return
@@ -497,8 +509,12 @@ func (s *ChatService) runReply(
 		return
 	}
 
-	prompt, maxSeq := s.transcriptPrompt(agentID, fallbackText, round.user.Seq)
-	runner, closeFn, err := s.newRunner(ctx, s.conversationID, agentID)
+	prompt, maxSeq := s.transcriptPrompt(
+		round.conversationID, agentID, fallbackText, round.user.Seq,
+	)
+	runner, closeFn, err := s.newRunner(
+		ctx, round.conversationID, agentID,
+	)
 	if err != nil {
 		_ = s.messages.Update(reply.ID, "", "error", err.Error())
 		reply.Status = "error"
@@ -552,11 +568,11 @@ func (s *ChatService) runReply(
 	if runErr == nil {
 		success = true
 		if s.advance != nil && maxSeq > 0 {
-			_ = s.advance(s.conversationID, agentID, maxSeq)
+			_ = s.advance(round.conversationID, agentID, maxSeq)
 		}
 	}
 	if s.conversations != nil {
-		_ = s.conversations.Touch(s.conversationID)
+		_ = s.conversations.Touch(round.conversationID)
 	}
 	reply.Content = content.String()
 	reply.Status = status
@@ -570,7 +586,8 @@ func (s *ChatService) requireToolsConfirmation(
 	if s.members == nil || s.toolsConfirmed == nil {
 		return true, "", ""
 	}
-	members, err := s.members(s.conversationID)
+	conversationID := reply.ConversationID
+	members, err := s.members(conversationID)
 	if err != nil {
 		return false, "error", err.Error()
 	}
@@ -584,7 +601,7 @@ func (s *ChatService) requireToolsConfirmation(
 	if target == nil || target.IsSystem || target.ToolsLevel != "full" {
 		return true, "", ""
 	}
-	confirmed, err := s.toolsConfirmed(s.conversationID, agentID)
+	confirmed, err := s.toolsConfirmed(conversationID, agentID)
 	if err != nil {
 		return false, "error", err.Error()
 	}
@@ -592,7 +609,7 @@ func (s *ChatService) requireToolsConfirmation(
 		return true, "", ""
 	}
 
-	key := confirmationKey(s.conversationID, agentID)
+	key := confirmationKey(conversationID, agentID)
 	s.mu.Lock()
 	pending := s.confirmations[key]
 	fresh := pending == nil
@@ -603,7 +620,7 @@ func (s *ChatService) requireToolsConfirmation(
 	s.mu.Unlock()
 	if fresh {
 		s.emitFn("conversation:tool-confirmation", ToolConfirmationEvent{
-			ConversationID: s.conversationID,
+			ConversationID: conversationID,
 			AgentID:        agentID,
 			MessageID:      reply.ID,
 		})
@@ -654,20 +671,23 @@ func (s *ChatService) finishPending(round *roundState) {
 	var next *roundState
 	var started store.Message
 	hasNext := false
+	conversationID := round.conversationID
 
 	s.mu.Lock()
-	if s.round != round {
+	if s.rounds[conversationID] != round {
 		s.mu.Unlock()
 		return
 	}
 	round.pending--
 	if round.pending <= 0 {
-		s.round = nil
-		if len(s.queue) > 0 {
-			queued := s.queue[0]
-			s.queue = s.queue[1:]
-			next = newRound(queued.user, queued.text, queued.mentions)
-			s.round = next
+		delete(s.rounds, conversationID)
+		if queue := s.queues[conversationID]; len(queue) > 0 {
+			queued := queue[0]
+			s.queues[conversationID] = queue[1:]
+			next = newRound(
+				conversationID, queued.user, queued.text, queued.mentions,
+			)
+			s.rounds[conversationID] = next
 			_ = s.messages.Update(queued.user.ID, queued.text, "done", "")
 			started = queued.user
 			started.Status = "done"
@@ -683,16 +703,16 @@ func (s *ChatService) finishPending(round *roundState) {
 }
 
 func (s *ChatService) transcriptPrompt(
-	agentID, fallbackText string, maxVisibleSeq int64,
+	conversationID, agentID, fallbackText string, maxVisibleSeq int64,
 ) (string, int64) {
 	if s.members == nil || s.cursor == nil {
 		return fallbackText, 0
 	}
-	cursor, err := s.cursor(s.conversationID, agentID)
+	cursor, err := s.cursor(conversationID, agentID)
 	if err != nil {
 		cursor = 0
 	}
-	rows, err := s.messages.List(s.conversationID)
+	rows, err := s.messages.List(conversationID)
 	if err != nil {
 		return fallbackText, 0
 	}
@@ -703,7 +723,7 @@ func (s *ChatService) transcriptPrompt(
 		}
 		visible = append(visible, row)
 	}
-	members, err := s.members(s.conversationID)
+	members, err := s.members(conversationID)
 	if err != nil {
 		return fallbackText, 0
 	}
@@ -732,11 +752,13 @@ func (s *ChatService) transcriptPrompt(
 	return transcript.Text, transcript.MaxSeq
 }
 
-func (s *ChatService) resolveTarget(agentID string) (store.Agent, error) {
+func (s *ChatService) resolveTarget(
+	conversationID, agentID string,
+) (store.Agent, error) {
 	if s.members == nil {
 		return store.Agent{}, fmt.Errorf("team routing is not configured")
 	}
-	members, err := s.members(s.conversationID)
+	members, err := s.members(conversationID)
 	if err != nil {
 		return store.Agent{}, err
 	}
@@ -760,8 +782,8 @@ func (s *ChatService) RetryMessage(messageID string) error {
 	if err != nil {
 		return fmt.Errorf("message not found: %s", messageID)
 	}
-	if message.ConversationID != s.conversationID {
-		return fmt.Errorf("message belongs to another conversation")
+	if message.ConversationID == "" {
+		return fmt.Errorf("message has no conversation")
 	}
 	if message.Role != "agent" {
 		return fmt.Errorf("only agent replies can be retried")
@@ -773,7 +795,7 @@ func (s *ChatService) RetryMessage(messageID string) error {
 		return fmt.Errorf("message has no agent to retry")
 	}
 
-	rows, err := s.messages.List(s.conversationID)
+	rows, err := s.messages.List(message.ConversationID)
 	if err != nil {
 		return err
 	}
@@ -789,14 +811,15 @@ func (s *ChatService) RetryMessage(messageID string) error {
 		return fmt.Errorf("no user message to retry")
 	}
 
+	conversationID := message.ConversationID
 	s.mu.Lock()
-	if s.round != nil {
+	if s.rounds[conversationID] != nil {
 		s.mu.Unlock()
 		return fmt.Errorf("conversation is busy")
 	}
-	round := newRound(user, user.Content, nil)
+	round := newRound(conversationID, user, user.Content, nil)
 	round.pending = 2
-	s.round = round
+	s.rounds[conversationID] = round
 	_ = s.messages.UpdateParts(message.ID, "", "[]", "streaming", "")
 	message.Content = ""
 	message.ContentJSON = "[]"
@@ -811,12 +834,17 @@ func (s *ChatService) RetryMessage(messageID string) error {
 }
 
 func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error {
-	if _, err := s.resolveTarget(targetAgentID); err != nil {
+	userMessage, err := s.messages.Get(userMessageID)
+	if err != nil {
+		return fmt.Errorf("message not found: %s", userMessageID)
+	}
+	conversationID := userMessage.ConversationID
+	if _, err := s.resolveTarget(conversationID, targetAgentID); err != nil {
 		return err
 	}
 
 	s.mu.Lock()
-	round := s.round
+	round := s.rounds[conversationID]
 	if round == nil || round.user.ID != userMessageID {
 		s.mu.Unlock()
 		return fmt.Errorf("message is no longer reroutable")
@@ -860,7 +888,7 @@ func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error 
 	if payload, err := json.Marshal(route); err == nil {
 		_ = s.messages.SetRoute(userMessageID, string(payload))
 	}
-	s.emitRoute(userMessageID, "reroute", route)
+	s.emitRoute(conversationID, userMessageID, "reroute", route)
 	s.createAndLaunch(round, targetAgentID, round.text)
 	return nil
 }
@@ -915,13 +943,15 @@ func (s *ChatService) DeleteMessage(messageID string) error {
 		return err
 	}
 	s.mu.Lock()
-	remaining := s.queue[:0]
-	for _, queued := range s.queue {
-		if queued.user.ID != messageID {
-			remaining = append(remaining, queued)
+	for conversationID, queue := range s.queues {
+		remaining := queue[:0]
+		for _, queued := range queue {
+			if queued.user.ID != messageID {
+				remaining = append(remaining, queued)
+			}
 		}
+		s.queues[conversationID] = remaining
 	}
-	s.queue = remaining
 	s.mu.Unlock()
 	s.emitFn("conversation:message-deleted", map[string]string{
 		"messageId": messageID,

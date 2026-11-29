@@ -31,7 +31,7 @@ function PanelBody({ path }: { path: string }) {
   const empty =
     path === "/agents"
       ? "还没有 Agent"
-      : path === "/chat"
+      : path.startsWith("/chat")
         ? "还没有会话"
         : "还没有供应商";
 
