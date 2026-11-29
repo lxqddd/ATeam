@@ -223,7 +223,7 @@ export function TeamsDialog({
               {t("teams.name")}
             </span>
             <input
-              className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none"
+              className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink"
               value={form.name}
               onChange={(event) =>
                 setForm({ ...form, name: event.target.value })

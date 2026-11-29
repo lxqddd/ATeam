@@ -947,7 +947,7 @@ export function ChatPage() {
               </button>
               <textarea
                 ref={inputRef}
-                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-subtle"
+                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink placeholder:text-ink-subtle"
                 placeholder={
                   members.length > 0
                     ? t("chat.placeholder.mentions")

@@ -158,7 +158,7 @@ export function NewConversationDialog({
             </span>
             <div className="flex gap-2">
               <input
-                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink outline-none"
+                className="min-w-0 flex-1 rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink"
                 value={workspace}
                 onChange={(event) => setWorkspace(event.target.value)}
                 placeholder={t("conversation.workspacePlaceholder")}
