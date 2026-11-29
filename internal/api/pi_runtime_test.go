@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/lxqddd/ATeam/internal/app"
-	providercfg "github.com/lxqddd/ATeam/internal/providers"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 )
@@ -28,7 +27,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	conversations := store.NewConversationRepo(db)
 	state := store.NewSessionStateRepo(db)
 	settings := store.NewSettingsRepo(db)
-	secrets := secret.NewFileStore(filepath.Join(t.TempDir(), "secrets.json"))
+	secrets := secret.NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
 
 	provider, err := providers.CreateProvider(store.Provider{
 		Kind: "custom", ProviderKey: "fake", Name: "Fake",
@@ -38,7 +37,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := secrets.Set(providercfg.SecretService(provider.ID), "api_key", "sk-test"); err != nil {
+	if err := secrets.SetKey(provider.ID, provider.ProviderKey, "sk-test"); err != nil {
 		t.Fatal(err)
 	}
 	model, err := providers.UpsertModel(store.Model{

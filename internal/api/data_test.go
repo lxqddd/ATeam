@@ -88,6 +88,11 @@ func TestExportDataIncludesDatabaseAndMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(
+		filepath.Join(dirs.Root, "auth.json"), []byte("secret"), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
 		filepath.Join(dirs.Root, "ateam.log"), []byte("log"), 0o600,
 	); err != nil {
 		t.Fatal(err)
@@ -111,7 +116,9 @@ func TestExportDataIncludesDatabaseAndMedia(t *testing.T) {
 			t.Fatalf("missing zip entry %s", expected)
 		}
 	}
-	for _, forbidden := range []string{"secrets.json", "ateam.log"} {
+	for _, forbidden := range []string{
+		"secrets.json", "auth.json", "ateam.log",
+	} {
 		if _, ok := entries[forbidden]; ok {
 			t.Fatalf("zip should not contain %s", forbidden)
 		}

@@ -27,7 +27,7 @@ type PiRuntime struct {
 	conversations *store.ConversationRepo
 	state         *store.SessionStateRepo
 	settings      *store.SettingsRepo
-	secrets       secret.Store
+	secrets       secret.ProviderKeys
 }
 
 func NewPiRuntime(
@@ -37,7 +37,7 @@ func NewPiRuntime(
 	conversations *store.ConversationRepo,
 	state *store.SessionStateRepo,
 	settings *store.SettingsRepo,
-	secrets secret.Store,
+	secrets secret.ProviderKeys,
 ) *PiRuntime {
 	return &PiRuntime{
 		dirs: dirs, agents: agents, providers: providers,

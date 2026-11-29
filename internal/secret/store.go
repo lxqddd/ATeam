@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/zalando/go-keyring"
@@ -12,7 +13,200 @@ import (
 
 var ErrNotFound = errors.New("secret not found")
 
-type Store interface {
+// ProviderKeys stores provider API keys in a 0600 auth.json file, mirroring
+// opencode's auth file: {"<provider>":{"type":"api","key":"..."}}.
+type ProviderKeys interface {
+	GetKey(providerID, providerKey string) (string, error)
+	SetKey(providerID, providerKey, value string) error
+	DeleteKey(providerID, providerKey string) error
+}
+
+type authEntry struct {
+	Type string `json:"type"`
+	Key  string `json:"key"`
+}
+
+type AuthFile struct {
+	path string
+	mu   sync.Mutex
+}
+
+func NewAuthFile(path string) *AuthFile {
+	return &AuthFile{path: path}
+}
+
+func (a *AuthFile) GetKey(providerID, providerKey string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	values, err := a.load()
+	if err != nil {
+		return "", err
+	}
+	raw, ok := values[authKey(providerID, providerKey)]
+	if !ok {
+		return "", ErrNotFound
+	}
+	var entry authEntry
+	if err := json.Unmarshal(raw, &entry); err != nil {
+		return "", err
+	}
+	if entry.Type != "api" || entry.Key == "" {
+		return "", ErrNotFound
+	}
+	return entry.Key, nil
+}
+
+func (a *AuthFile) SetKey(providerID, providerKey, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return errors.New("api key is empty")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	values, err := a.load()
+	if err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(authEntry{Type: "api", Key: value})
+	if err != nil {
+		return err
+	}
+	values[authKey(providerID, providerKey)] = encoded
+	return a.save(values)
+}
+
+func (a *AuthFile) DeleteKey(providerID, providerKey string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, err := os.Stat(a.path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	values, err := a.load()
+	if err != nil {
+		return err
+	}
+	delete(values, authKey(providerID, providerKey))
+	return a.save(values)
+}
+
+func (a *AuthFile) load() (map[string]json.RawMessage, error) {
+	data, err := os.ReadFile(a.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]json.RawMessage{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(a.path); err == nil && info.Mode().Perm()&0o077 != 0 {
+		_ = os.Chmod(a.path, 0o600)
+	}
+	values := map[string]json.RawMessage{}
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &values); err != nil {
+			return nil, err
+		}
+	}
+	return values, nil
+}
+
+func (a *AuthFile) save(values map[string]json.RawMessage) error {
+	data, err := json.MarshalIndent(values, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(a.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dir, "auth-*.json")
+	if err != nil {
+		return err
+	}
+	tempPath := temp.Name()
+	defer os.Remove(tempPath)
+	if err := temp.Chmod(0o600); err != nil {
+		temp.Close()
+		return err
+	}
+	if _, err := temp.Write(data); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tempPath, a.path)
+}
+
+func authKey(providerID, providerKey string) string {
+	key := strings.TrimRight(strings.TrimSpace(providerKey), "/")
+	if key == "" {
+		return providerID
+	}
+	return key
+}
+
+type MigratingStore struct {
+	auth   *AuthFile
+	legacy LegacyStore
+}
+
+// NewStore returns the auth-file store, lazily migrating keys from the old
+// keychain/secrets.json storage the first time they are read.
+func NewStore(authPath, legacyFallbackPath string) ProviderKeys {
+	return &MigratingStore{
+		auth: NewAuthFile(authPath),
+		legacy: &HybridStore{
+			keyring:  KeyringStore{},
+			fallback: NewFileStore(legacyFallbackPath),
+		},
+	}
+}
+
+func (m *MigratingStore) GetKey(providerID, providerKey string) (string, error) {
+	value, err := m.auth.GetKey(providerID, providerKey)
+	if err == nil {
+		return value, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return "", err
+	}
+	service := legacyService(providerID)
+	value, err = m.legacy.Get(service, "api_key")
+	if err != nil {
+		return "", err
+	}
+	if err := m.auth.SetKey(providerID, providerKey, value); err == nil {
+		_ = m.legacy.Delete(service, "api_key")
+	}
+	return value, nil
+}
+
+func (m *MigratingStore) SetKey(providerID, providerKey, value string) error {
+	if err := m.auth.SetKey(providerID, providerKey, value); err != nil {
+		return err
+	}
+	_ = m.legacy.Delete(legacyService(providerID), "api_key")
+	return nil
+}
+
+func (m *MigratingStore) DeleteKey(providerID, providerKey string) error {
+	err := m.auth.DeleteKey(providerID, providerKey)
+	_ = m.legacy.Delete(legacyService(providerID), "api_key")
+	return err
+}
+
+func legacyService(providerID string) string {
+	return "com.ateam.provider." + providerID
+}
+
+// LegacyStore is the old keychain/service-based secret API. It is kept only
+// for migrating existing installs into auth.json.
+type LegacyStore interface {
 	Set(service, account, value string) error
 	Get(service, account string) (string, error)
 	Delete(service, account string) error
@@ -77,6 +271,9 @@ func (f *FileStore) Get(service, account string) (string, error) {
 func (f *FileStore) Delete(service, account string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, err := os.Stat(f.path); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
 	values, err := f.load()
 	if err != nil {
 		return err
@@ -136,15 +333,8 @@ func key(service, account string) string {
 }
 
 type HybridStore struct {
-	keyring  Store
-	fallback Store
-}
-
-func NewStore(fallbackPath string) Store {
-	return &HybridStore{
-		keyring:  KeyringStore{},
-		fallback: NewFileStore(fallbackPath),
-	}
+	keyring  LegacyStore
+	fallback LegacyStore
 }
 
 func (h *HybridStore) Set(service, account, value string) error {

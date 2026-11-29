@@ -27,7 +27,7 @@
 
 M0 完成后，以下里程碑各自单独写计划；M0 的 Task 8 结束前先完成设计文档第 14 节的四项验证。
 
-- **M1 供应商与 Agent**：供应商 CRUD、预设目录、钥匙串、供应商级连通性测试（DeepSeek 优先）、模型拉取、`models.json` 生成；主 Agent 模型设置；Agent CRUD、头像、供应商→模型级联、工具档位；对应页面。
+- **M1 供应商与 Agent**：供应商 CRUD、预设目录、auth.json、供应商级连通性测试（DeepSeek 优先）、模型拉取、`models.json` 生成；主 Agent 模型设置；Agent CRUD、头像、供应商→模型级联、工具档位；对应页面。
 - **M2 团队会话**：Team/Conversation/Message 持久化；真实 pi RPC 会话续接；`@` 提及；内置主 Agent 路由与兜底；并行、停止、重试、换人、软删除、队列、未读、四步引导；会话页与团队面板。
 - **M3 打磨**：图片主题；Markdown/代码/工具渲染；上下文占用；文案抽离；未签名打包。
 

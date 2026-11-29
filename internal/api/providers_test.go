@@ -3,11 +3,12 @@ package api
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	providercfg "github.com/lxqddd/ATeam/internal/providers"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 )
@@ -24,7 +25,7 @@ func newTestProviderService(t *testing.T) (*ProviderService, *store.ProviderRepo
 	}
 	repo := store.NewProviderRepo(db)
 	settings := store.NewSettingsRepo(db)
-	secrets := secret.NewFileStore(filepath.Join(t.TempDir(), "secrets.json"))
+	secrets := secret.NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
 	svc := NewProviderService(repo, settings, secrets, t.TempDir())
 	return svc, repo, settings, db
 }
@@ -222,9 +223,81 @@ func TestSaveProviderKeyUsesSecretStore(t *testing.T) {
 	if err := svc.SaveProviderKey(provider.ID, "sk-test"); err != nil {
 		t.Fatal(err)
 	}
-	value, err := svc.secrets.Get(providercfg.SecretService(provider.ID), "api_key")
+	value, err := svc.secrets.GetKey(provider.ID, provider.ProviderKey)
 	if err != nil || value != "sk-test" {
 		t.Fatalf("unexpected secret: %q %v", value, err)
+	}
+}
+
+func TestProviderKeySavedToAuthFile(t *testing.T) {
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	authPath := filepath.Join(dir, "auth.json")
+	secrets := secret.NewStore(authPath, filepath.Join(dir, "secrets.json"))
+	repo := store.NewProviderRepo(db)
+	svc := NewProviderService(repo, store.NewSettingsRepo(db), secrets, t.TempDir())
+	provider, err := svc.AddPreset("deepseek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveProviderKey(provider.ID, "sk-file"); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(authPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file map[string]struct {
+		Type string `json:"type"`
+		Key  string `json:"key"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	if file["deepseek"].Type != "api" || file["deepseek"].Key != "sk-file" {
+		t.Fatalf("unexpected auth file: %s", raw)
+	}
+	info, err := os.Stat(authPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("auth mode = %o", info.Mode().Perm())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "secrets.json")); !os.IsNotExist(err) {
+		t.Fatal("legacy secrets.json should not be created")
+	}
+}
+
+func TestProviderKeyMovesWhenProviderKeyChanges(t *testing.T) {
+	svc, _, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("deepseek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SaveProviderKey(provider.ID, "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpdateProvider(provider.ID, ProviderInput{
+		Name: provider.Name, Kind: provider.Kind, ProviderKey: "deepseek-next",
+		BaseURL: provider.BaseURL, APIType: provider.APIType,
+		EnvVar: provider.EnvVar, CompatJSON: provider.CompatJSON, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	value, err := svc.secrets.GetKey(provider.ID, "deepseek-next")
+	if err != nil || value != "sk-test" {
+		t.Fatalf("moved secret missing: %q %v", value, err)
+	}
+	if _, err := svc.secrets.GetKey(provider.ID, "deepseek"); err == nil {
+		t.Fatal("old provider key still has a secret")
 	}
 }
 

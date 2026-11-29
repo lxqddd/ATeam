@@ -25,7 +25,7 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 3. **主 Agent 职责**：路由 + 兜底。无 `@` 时先分析并指派成员；没有合适成员时自己回答。
 4. **Agent 工具能力**：每个 Agent 可配置，三档：关闭 / 只读 / 完整。
 5. **主题**：直接移植 nomi `tokens.css`；7 套主题 + 跟随系统 + 图片主题；默认 light。
-6. **密钥**：系统钥匙串优先，0600 文件兜底；密钥不写入数据库与日志。
+6. **密钥**：Provider Key 存应用数据目录下的 `auth.json`（0600，opencode 风格）；密钥不写入数据库与日志。
 7. **发布**：签名、公证、跨平台真机验收暂缓，打包保持未签名。
 8. **主 Agent**：内置系统角色（隐藏的 `__lead__`），不由用户创建或删除，不出现在团队列表；模型在全局设置选择；名字、头像、路由/兜底提示词内置。
 9. **工具安全**：完整工具档按“会话 × Agent”首次确认，保留工具调用日志；v1 不做逐命令审批与沙箱。
@@ -69,7 +69,7 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 │  ├─ api        Wails 绑定服务                 │
 │  ├─ domain     Agent/Team/Conversation/...    │
 │  ├─ store      SQLite + 迁移                  │
-│  ├─ secret     钥匙串 / 0600 兜底              │
+│  ├─ secret     auth.json / 0600                │
 │  ├─ providers  预设目录、models.json 生成       │
 │  ├─ agent      人设与增量上下文组装             │
 │  ├─ router     主 Agent 路由决策               │
@@ -119,7 +119,7 @@ pi 1.7+ 支持 `--agent-dir`，优先使用它；也可以继续用 `PI_CODING_A
 | `PI_OFFLINE` | `1` |
 | `PI_TELEMETRY` | `0` |
 | `PI_SKIP_VERSION_CHECK` | `1` |
-| 供应商 Key | 从钥匙串读出后按供应商注入（见 4.4） |
+| 供应商 Key | 从 auth.json 读出后按供应商注入（见 4.4） |
 
 协议细节：
 
@@ -201,8 +201,8 @@ pi 1.7+ 支持 `--agent-dir`，优先使用它；也可以继续用 `PI_CODING_A
 }
 ```
 
-- Key 存系统钥匙串（service：`com.ateam.provider.<providerId>`），启动子进程时注入环境变量；`models.json` 只写 `$ENV_VAR` 引用，文件权限 0600。
-- 钥匙串不可用时回退到 `<appData>/secrets.json`（0600）并在 UI 提示。
+- Key 存 `<appData>/auth.json`（`{ "<provider>": { "type": "api", "key": "..." } }`，权限 0600），启动子进程时注入环境变量；`models.json` 只写 `$ENV_VAR` 引用，文件权限 0600。
+- 写入采用同目录 0600 临时文件 + fsync + rename；未知条目原样保留。旧版钥匙串/`secrets.json` 中的 Key 在首次读取时迁移到 `auth.json` 并清理旧条目。
 - 模型目录通过 pi RPC 的 `get_available_models` 获取，按 provider 过滤后写入 `models` 表；也支持手动添加。
 - 连接测试是供应商级按钮：取该供应商第一个启用模型；若有名称含 `deepseek` 的模型则优先用它。用最小 prompt 走一次真实请求（`--no-session --no-tools`），显示该模型的延迟与回复摘要；没有启用模型时按钮禁用。
 - 不设默认模型；Agent 与主 Agent 都显式选择供应商与模型。
@@ -288,7 +288,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 | Windows | `%APPDATA%\ATeam` |
 | Linux | `~/.config/ATeam` |
 
-目录内容：`ateam.db`、`pi/`（`models.json`、`sessions/`）、`avatars/`、`backgrounds/`、`secrets.json`（仅兜底时）。
+目录内容：`ateam.db`、`pi/`（`models.json`、`sessions/`）、`avatars/`、`backgrounds/`、`auth.json`（0600）。
 
 媒体路由：`/media/avatars/...` 与 `/media/backgrounds/...` 只读映射到对应目录，拒绝路径穿越；桌面 webview 与 server 模式共用。
 
@@ -379,7 +379,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 - 删除供应商：被任何 Agent 引用或作为主 Agent 模型时阻止，并列出引用者。
 - 允许保存没有模型的供应商草稿；卡片显示“未配置模型”。
 - 预设供应商 Base URL 只读；自定义可编辑；Ollama 的 Key 可留空。
-- Key 输入框掩码显示；保存后只显示“已保存到系统钥匙串”。
+- Key 输入框掩码显示；保存后只显示“已保存到本地配置文件”。
 
 ### 7.5 设置 / 外观
 
@@ -429,7 +429,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 
 - 不监听网络端口；能力只通过 Wails bindings 暴露。
 - 渲染进程启用 CSP；禁用远程内容。
-- Key 只进钥匙串；子进程环境仅注入所需变量；日志统一脱敏。
+- Key 只进 `auth.json`（0600）；子进程环境仅注入所需变量；日志统一脱敏。
 - 完整工具首次使用按“会话 × Agent”确认；工具调用写入日志。
 - 头像/背景图路径做穿越校验；只允许读取应用数据目录内的文件。
 - 无遥测；pi 侧 `PI_OFFLINE=1`、`PI_TELEMETRY=0`、`PI_SKIP_VERSION_CHECK=1`。
@@ -460,7 +460,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 | 主 Agent 模型未配置/失效 | 输入区禁用并提示去设置；删除模型时阻止或提示重新选择 |
 | 完整工具误操作 | 会话首次确认 + 工具日志；默认只读；不做全自动放行 |
 | Wails v3 版本波动 | 锁定 v3.1.x；保留浏览器 + mock bindings 开发模式 |
-| 钥匙串不可用 | 回退 0600 文件并提示 |
+| `auth.json` 权限过宽 | 读写时自动纠正为 0600 |
 | 主题还原度 | 直接移植令牌；按主题矩阵截图比对 |
 | 媒体文件服务 API 不确定 | M0 验证 Wails 资源处理器；兜底绑定返回 data URL |
 
@@ -476,7 +476,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 
 ### M1 供应商与 Agent
 
-- 供应商 CRUD、预设目录、自定义供应商、钥匙串、模型拉取。
+- 供应商 CRUD、预设目录、自定义供应商、auth.json、模型拉取。
 - 供应商级连通性测试（优先 DeepSeek 模型，否则第一个启用模型）；不设默认模型。
 - 主 Agent 模型设置（设置页供应商→模型级联）。
 - `models.json` 生成与环境变量注入。

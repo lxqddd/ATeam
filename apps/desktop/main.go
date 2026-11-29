@@ -93,7 +93,10 @@ func main() {
 
 	providerRepo := store.NewProviderRepo(db)
 	settingsRepo := store.NewSettingsRepo(db)
-	secrets := secret.NewStore(filepath.Join(dirs.Root, "secrets.json"))
+	secrets := secret.NewStore(
+		filepath.Join(dirs.Root, "auth.json"),
+		filepath.Join(dirs.Root, "secrets.json"),
+	)
 	providerService := api.NewProviderService(providerRepo, settingsRepo, secrets, dirs.Pi)
 	if err := providerService.RefreshModelsConfig(); err != nil {
 		log.Fatal(err)

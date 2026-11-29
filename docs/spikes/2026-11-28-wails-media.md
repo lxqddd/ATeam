@@ -30,7 +30,7 @@ backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
 - 头像与背景图统一走 `/media/avatars/...`、`/media/backgrounds/...`；前端直接 `<img src="/media/avatars/<file>">`。
 - 资源处理器可用，**不需要**绑定返回 data URL 的兜底；保留该兜底作为异常环境备注。
-- 只挂载这两个目录，不暴露 `ateam.db`、`pi/` 或 `secrets.json`。
+- 只挂载这两个目录，不暴露 `ateam.db`、`pi/` 或 `auth.json`。
 - M1 头像上传、M3 背景图直接复用该处理器。
 
 ## 4. 证据

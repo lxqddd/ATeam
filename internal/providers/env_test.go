@@ -11,29 +11,29 @@ type fakeSecrets struct {
 	values map[string]string
 }
 
-func (f fakeSecrets) Set(service, account, value string) error {
-	f.values[service+"|"+account] = value
+func (f fakeSecrets) SetKey(_, providerKey, value string) error {
+	f.values[providerKey] = value
 	return nil
 }
 
-func (f fakeSecrets) Get(service, account string) (string, error) {
-	value, ok := f.values[service+"|"+account]
+func (f fakeSecrets) GetKey(_, providerKey string) (string, error) {
+	value, ok := f.values[providerKey]
 	if !ok {
 		return "", secret.ErrNotFound
 	}
 	return value, nil
 }
 
-func (f fakeSecrets) Delete(service, account string) error {
-	delete(f.values, service+"|"+account)
+func (f fakeSecrets) DeleteKey(_, providerKey string) error {
+	delete(f.values, providerKey)
 	return nil
 }
 
 func TestEnvFor(t *testing.T) {
 	secrets := fakeSecrets{values: map[string]string{
-		"com.ateam.provider.p1|api_key": "deepseek-key",
-		"com.ateam.provider.p2|api_key": "bailian-key",
-		"com.ateam.provider.p3|api_key": "disabled-key",
+		"deepseek": "deepseek-key",
+		"bailian":  "bailian-key",
+		"volcano":  "disabled-key",
 	}}
 	providers := []store.Provider{
 		{ID: "p1", Kind: "preset", ProviderKey: "deepseek", EnvVar: "DEEPSEEK_API_KEY", Enabled: true},

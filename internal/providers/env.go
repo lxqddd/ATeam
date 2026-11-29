@@ -7,11 +7,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/store"
 )
 
-func SecretService(providerID string) string {
-	return "com.ateam.provider." + providerID
-}
-
-func EnvFor(providerRows []store.Provider, secrets secret.Store) (map[string]string, error) {
+func EnvFor(providerRows []store.Provider, keys secret.ProviderKeys) (map[string]string, error) {
 	env := map[string]string{}
 	for _, provider := range providerRows {
 		if !provider.Enabled {
@@ -24,7 +20,7 @@ func EnvFor(providerRows []store.Provider, secrets secret.Store) (map[string]str
 		if envVar == "" {
 			continue
 		}
-		value, err := secrets.Get(SecretService(provider.ID), "api_key")
+		value, err := keys.GetKey(provider.ID, provider.ProviderKey)
 		if err != nil {
 			if errors.Is(err, secret.ErrNotFound) {
 				continue

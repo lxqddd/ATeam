@@ -51,5 +51,5 @@ remain deferred; the generated `.app` is intended for local use.
 - The current bundle is arm64 macOS. A universal build would need the matching
   pi runtime copied per architecture.
 - The full pi distribution includes its own docs and assets; no API keys or
-  user data are copied into the bundle. Secrets stay in the OS keychain or the
-  0600 fallback outside the app.
+  user data are copied into the bundle. Provider keys stay in
+  `<appData>/auth.json` (mode 0600) outside the app.

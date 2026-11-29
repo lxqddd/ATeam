@@ -50,7 +50,7 @@ type fetchModelsFunc func(
 type ProviderService struct {
 	repo     *store.ProviderRepo
 	settings *store.SettingsRepo
-	secrets  secret.Store
+	secrets  secret.ProviderKeys
 	piDir    string
 	testFn   providerTestFunc
 	fetchFn  fetchModelsFunc
@@ -59,7 +59,7 @@ type ProviderService struct {
 func NewProviderService(
 	repo *store.ProviderRepo,
 	settings *store.SettingsRepo,
-	secrets secret.Store,
+	secrets secret.ProviderKeys,
 	piDir string,
 ) *ProviderService {
 	return &ProviderService{
@@ -194,6 +194,7 @@ func (s *ProviderService) UpdateProvider(id string, input ProviderInput) (store.
 	if err != nil {
 		return store.Provider{}, err
 	}
+	oldProviderKey := provider.ProviderKey
 	if input.Name != "" {
 		provider.Name = input.Name
 	}
@@ -218,6 +219,14 @@ func (s *ProviderService) UpdateProvider(id string, input ProviderInput) (store.
 	provider.Enabled = input.Enabled
 	if err := s.repo.UpdateProvider(provider); err != nil {
 		return store.Provider{}, err
+	}
+	if oldProviderKey != "" && oldProviderKey != provider.ProviderKey {
+		if key, err := s.secrets.GetKey(id, oldProviderKey); err == nil {
+			if err := s.secrets.SetKey(id, provider.ProviderKey, key); err != nil {
+				return store.Provider{}, err
+			}
+			_ = s.secrets.DeleteKey(id, oldProviderKey)
+		}
 	}
 	if err := s.writeConfig(); err != nil {
 		return store.Provider{}, err
@@ -244,7 +253,7 @@ func (s *ProviderService) DeleteProvider(id string) error {
 	if err != nil {
 		return err
 	}
-	_ = s.secrets.Delete(providercfg.SecretService(provider.ID), "api_key")
+	_ = s.secrets.DeleteKey(provider.ID, provider.ProviderKey)
 	if err := s.repo.DeleteProvider(id); err != nil {
 		return err
 	}
@@ -327,7 +336,7 @@ func (s *ProviderService) SaveProviderKey(id, apiKey string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.secrets.Set(providercfg.SecretService(id), "api_key", apiKey); err != nil {
+	if err := s.secrets.SetKey(provider.ID, provider.ProviderKey, apiKey); err != nil {
 		return err
 	}
 	if provider.EnvVar == "" {
@@ -340,7 +349,11 @@ func (s *ProviderService) SaveProviderKey(id, apiKey string) error {
 }
 
 func (s *ProviderService) DeleteProviderKey(id string) error {
-	if err := s.secrets.Delete(providercfg.SecretService(id), "api_key"); err != nil {
+	provider, err := s.repo.GetProvider(id)
+	if err != nil {
+		return err
+	}
+	if err := s.secrets.DeleteKey(provider.ID, provider.ProviderKey); err != nil {
 		return err
 	}
 	return s.writeConfig()
