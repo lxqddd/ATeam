@@ -58,6 +58,7 @@ func main() {
 		log.Fatal(err)
 	}
 	logger.Info("pi models config ready")
+	agentService := api.NewAgentService(store.NewAgentRepo(db), providerRepo)
 
 	settings := api.NewSettingsService(settingsRepo, dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
@@ -84,6 +85,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(settings),
 			application.NewService(providerService),
+			application.NewService(agentService),
 			application.NewService(chat),
 			application.NewServiceWithOptions(avatars, application.ServiceOptions{
 				Route: "/media/avatars",
