@@ -5,6 +5,7 @@ import * as AgentService from "./agentservice.js";
 import * as BackgroundService from "./backgroundservice.js";
 import * as ChatService from "./chatservice.js";
 import * as ConversationService from "./conversationservice.js";
+import * as DataService from "./dataservice.js";
 import * as ProviderService from "./providerservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as TeamService from "./teamservice.js";
@@ -15,6 +16,7 @@ export {
     BackgroundService,
     ChatService,
     ConversationService,
+    DataService,
     ProviderService,
     SettingsService,
     TeamService,

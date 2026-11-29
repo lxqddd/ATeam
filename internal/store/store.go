@@ -4,7 +4,10 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,22 +46,42 @@ func Migrate(db *sql.DB) error {
 		return err
 	}
 
-	entries, err := migrations.ReadDir("migrations")
+	names, err := migrationNames()
 	if err != nil {
 		return err
 	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
-			names = append(names, entry.Name())
+	pending := false
+	versions := make([]int, 0, len(names))
+	for _, name := range names {
+		version, err := migrationVersion(name)
+		if err != nil {
+			return err
+		}
+		versions = append(versions, version)
+		var applied int
+		if err := db.QueryRow(
+			`SELECT COUNT(*) FROM schema_migrations WHERE version=?`, version,
+		).Scan(&applied); err != nil {
+			return err
+		}
+		if applied == 0 {
+			pending = true
 		}
 	}
-	sort.Strings(names)
+	current, err := SchemaVersion(db)
+	if err != nil {
+		return err
+	}
+	if pending && current > 0 {
+		if err := backupDatabase(db, current); err != nil {
+			return fmt.Errorf("backup database: %w", err)
+		}
+	}
 
 	for _, name := range names {
-		version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		version, err := migrationVersion(name)
 		if err != nil {
-			return fmt.Errorf("invalid migration name %s: %w", name, err)
+			return err
 		}
 		var applied int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version=?`, version).Scan(&applied); err != nil {
@@ -87,6 +110,121 @@ func Migrate(db *sql.DB) error {
 			return err
 		}
 		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func migrationNames() ([]string, error) {
+	entries, err := migrations.ReadDir("migrations")
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".sql") {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+func migrationVersion(name string) (int, error) {
+	version, err := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+	if err != nil {
+		return 0, fmt.Errorf("invalid migration name %s: %w", name, err)
+	}
+	return version, nil
+}
+
+func SchemaVersion(db *sql.DB) (int, error) {
+	var version int
+	if err := db.QueryRow(
+		`SELECT COALESCE(MAX(version),0) FROM schema_migrations`,
+	).Scan(&version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+func backupDatabase(db *sql.DB, version int) error {
+	path, err := databasePath(db)
+	if err != nil {
+		return err
+	}
+	if path == "" || strings.Contains(path, ":memory:") {
+		return nil
+	}
+	if _, err := db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return err
+	}
+	dest := fmt.Sprintf("%s.bak-%d", path, version)
+	source, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	target, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(target, source); err != nil {
+		target.Close()
+		os.Remove(dest)
+		return err
+	}
+	if err := target.Close(); err != nil {
+		os.Remove(dest)
+		return err
+	}
+	return pruneBackups(path, 2)
+}
+
+func databasePath(db *sql.DB) (string, error) {
+	rows, err := db.Query(`PRAGMA database_list`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sequence int
+		var name, file string
+		if err := rows.Scan(&sequence, &name, &file); err != nil {
+			return "", err
+		}
+		if name == "main" {
+			return file, nil
+		}
+	}
+	return "", rows.Err()
+}
+
+func pruneBackups(path string, keep int) error {
+	matches, err := filepath.Glob(path + ".bak-*")
+	if err != nil {
+		return err
+	}
+	type backup struct {
+		path    string
+		version int
+	}
+	backups := make([]backup, 0, len(matches))
+	for _, match := range matches {
+		suffix := strings.TrimPrefix(filepath.Base(match), filepath.Base(path)+".bak-")
+		version, err := strconv.Atoi(suffix)
+		if err != nil {
+			continue
+		}
+		backups = append(backups, backup{path: match, version: version})
+	}
+	sort.Slice(backups, func(i, j int) bool {
+		return backups[i].version > backups[j].version
+	})
+	for index := keep; index < len(backups); index++ {
+		if err := os.Remove(backups[index].path); err != nil &&
+			!os.IsNotExist(err) {
 			return err
 		}
 	}

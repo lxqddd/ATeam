@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -61,5 +62,47 @@ func TestOpenEnablesWAL(t *testing.T) {
 	}
 	if mode != "wal" {
 		t.Fatalf("journal_mode = %q, want wal", mode)
+	}
+}
+
+func TestBackupDatabaseAndPrune(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ateam.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := backupDatabase(db, 5); err != nil {
+		t.Fatal(err)
+	}
+	backupPath := path + ".bak-5"
+	info, err := os.Stat(backupPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() == 0 {
+		t.Fatal("backup is empty")
+	}
+	for _, version := range []string{"1", "2", "4"} {
+		if err := os.WriteFile(path+".bak-"+version, []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := pruneBackups(path, 2); err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []string{"5", "4"} {
+		if _, err := os.Stat(path + ".bak-" + version); err != nil {
+			t.Fatalf("expected backup %s: %v", version, err)
+		}
+	}
+	for _, version := range []string{"1", "2"} {
+		if _, err := os.Stat(path + ".bak-" + version); !os.IsNotExist(err) {
+			t.Fatalf("backup %s should be pruned: %v", version, err)
+		}
 	}
 }

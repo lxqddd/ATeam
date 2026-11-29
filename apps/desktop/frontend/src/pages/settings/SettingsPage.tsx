@@ -1,6 +1,7 @@
 import { ThemeSwitcher } from "../../components/ThemeSwitcher";
 import { useSettingsStore } from "../../stores/settings";
 import { BackgroundSetting } from "./BackgroundSetting";
+import { DataSettings } from "./DataSettings";
 import { LeadModelSetting } from "./LeadModelSetting";
 
 export function SettingsPage() {
@@ -45,8 +46,9 @@ export function SettingsPage() {
       <section className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4">
         <h2 className="text-sm font-medium">数据</h2>
         <p className="mt-1 text-xs text-ink-muted">
-          数据目录与导出将在后续里程碑提供。
+          打开数据目录，或导出可迁移的完整数据与脱敏诊断包。
         </p>
+        <DataSettings />
       </section>
     </div>
   );

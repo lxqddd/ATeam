@@ -66,6 +66,7 @@ func main() {
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
 	backgroundsService := api.NewBackgroundService(settingsRepo, dirs.Backgrounds)
+	dataService := api.NewDataService(dirs, db)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
@@ -166,6 +167,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(settings),
 			application.NewService(backgroundsService),
+			application.NewService(dataService),
 			application.NewService(providerService),
 			application.NewService(agentService),
 			application.NewService(teamService),
