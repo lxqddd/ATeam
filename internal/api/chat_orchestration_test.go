@@ -20,6 +20,7 @@ type chatTestEnv struct {
 	advances  map[string]int64
 	confirmed map[string]bool
 	toolLogs  []store.ToolLog
+	reset     []string
 	stats     map[string]agent.SessionStats
 	mu        sync.Mutex
 }
@@ -80,6 +81,12 @@ func newChatTestEnv(
 		Advance: func(_ string, agentID string, seq int64) error {
 			env.mu.Lock()
 			env.advances[agentID] = seq
+			env.mu.Unlock()
+			return nil
+		},
+		ResetSession: func(_ string, agentID string) error {
+			env.mu.Lock()
+			env.reset = append(env.reset, agentID)
 			env.mu.Unlock()
 			return nil
 		},
@@ -726,4 +733,35 @@ func TestReadonlyToolsSkipConfirmation(t *testing.T) {
 	}
 	completeRun(run, "ok")
 	waitMessage(t, events.done)
+}
+
+func TestBlockedToolMarkupResetsSession(t *testing.T) {
+	newRunner := func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, 3)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"我先看一下。"}}`)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"<｜DSML｜ calls>"}}`)
+		events <- json.RawMessage(`{"type":"agent_settled"}`)
+		close(events)
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	}
+	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
+	events := attachChatEvents(env.svc)
+
+	if _, err := env.svc.SendMessage("__default__", "analyze", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	updated := waitMessage(t, events.updated)
+	if updated.Status != "error" || updated.Content != "" || updated.Error == "" {
+		t.Fatalf("unexpected blocked message: %#v", updated)
+	}
+	env.mu.Lock()
+	reset := append([]string(nil), env.reset...)
+	advanced := env.advances["a"]
+	env.mu.Unlock()
+	if len(reset) != 1 || reset[0] != "a" {
+		t.Fatalf("session was not reset: %#v", reset)
+	}
+	if advanced != 0 {
+		t.Fatalf("cursor advanced to %d on blocked output", advanced)
+	}
 }

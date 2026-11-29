@@ -174,6 +174,7 @@ func main() {
 		Router:            piRuntime.Route,
 		Cursor:            sessionState.Cursor,
 		Advance:           sessionState.SetCursor,
+		ResetSession:      piRuntime.ResetSession,
 		ToolsConfirmed:    sessionState.ToolsConfirmed,
 		SetToolsConfirmed: sessionState.SetToolsConfirmed,
 		RecordToolLogs:    toolLogs.CreateMany,

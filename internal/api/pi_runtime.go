@@ -18,7 +18,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/store"
 )
 
-const leadSystemPrompt = "你是 ATeam 的主 Agent。你负责在团队会话中决定由哪位成员回答；没有合适成员时自己回答。不要冒充其他成员，也不要输出路由信息。"
+const leadSystemPrompt = "你是 ATeam 的主 Agent。你负责在团队会话中决定由哪位成员回答；没有合适成员时自己回答。不要冒充其他成员，也不要输出路由信息。你没有工具，不能执行命令、读取文件或访问网络。禁止输出任何工具调用、XML/DSML 标记（例如 <｜DSML｜> 或 <|DSML|>）或伪代码；直接用自然语言回答。如果用户要求查看或修改项目，但没有可用工具，请说明需要创建具备相应工具的团队成员，不要尝试调用工具。"
 
 type PiRuntime struct {
 	dirs          app.Dirs
@@ -136,6 +136,17 @@ func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
 	return reply.String(), nil
 }
 
+func (r *PiRuntime) ResetSession(conversationID, agentID string) error {
+	path, err := r.state.Get(conversationID, agentID)
+	if err != nil {
+		return err
+	}
+	if path != "" && strings.HasSuffix(path, ".jsonl") {
+		_ = os.Remove(path)
+	}
+	return r.state.Reset(conversationID, agentID)
+}
+
 func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, error) {
 	agentRow, err := r.agents.Get(agentID)
 	if err != nil {
@@ -242,14 +253,28 @@ func systemPromptFor(agentRow store.Agent) string {
 	if agentRow.IsSystem {
 		return leadSystemPrompt
 	}
-	if strings.TrimSpace(agentRow.SystemPrompt) != "" {
-		return agentRow.SystemPrompt
+	prompt := agentRow.SystemPrompt
+	if strings.TrimSpace(prompt) == "" {
+		role := agentRow.Role
+		if role == "" {
+			role = "团队成员"
+		}
+		prompt = fmt.Sprintf(
+			"你是团队中的%s（%s）。%s", agentRow.Name, role, agentRow.Description,
+		)
 	}
-	role := agentRow.Role
-	if role == "" {
-		role = "团队成员"
+	return strings.TrimSpace(prompt) + "\n\n" + toolPolicyFor(agentRow)
+}
+
+func toolPolicyFor(agentRow store.Agent) string {
+	switch {
+	case agentRow.IsSystem || agentRow.ToolsLevel == "none":
+		return "你没有工具，不能执行命令、读取文件或访问网络。禁止输出任何工具调用、XML/DSML 标记或伪代码；直接用自然语言回答。如果任务需要查看或修改项目，请说明需要具备相应工具的成员，不要尝试调用工具。"
+	case agentRow.ToolsLevel == "readonly":
+		return "你只能使用只读工具（read、grep、find、ls）。不要尝试执行命令或修改文件，也不要输出原始工具调用标记或 DSML/XML。"
+	default:
+		return "工具调用由运行时处理；不要输出原始工具调用标记、XML 或 DSML。"
 	}
-	return fmt.Sprintf("你是团队中的%s（%s）。%s", agentRow.Name, role, agentRow.Description)
 }
 
 func ResolvePiBinary() (string, error) {

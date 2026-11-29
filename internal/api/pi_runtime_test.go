@@ -135,10 +135,21 @@ func TestResolvePiBinaryPrefersEnv(t *testing.T) {
 }
 
 func TestSystemPromptFor(t *testing.T) {
-	if got := systemPromptFor(store.Agent{IsSystem: true}); !strings.Contains(got, "主 Agent") {
-		t.Fatalf("unexpected lead prompt: %s", got)
+	lead := systemPromptFor(store.Agent{IsSystem: true})
+	if !strings.Contains(lead, "主 Agent") || !strings.Contains(lead, "DSML") ||
+		!strings.Contains(lead, "没有工具") {
+		t.Fatalf("unexpected lead prompt: %s", lead)
 	}
-	if got := systemPromptFor(store.Agent{Name: "A", Role: "B", SystemPrompt: "custom"}); got != "custom" {
-		t.Fatalf("unexpected custom prompt: %s", got)
+	custom := systemPromptFor(store.Agent{
+		Name: "A", Role: "B", SystemPrompt: "custom", ToolsLevel: "none",
+	})
+	if !strings.HasPrefix(custom, "custom") || !strings.Contains(custom, "没有工具") {
+		t.Fatalf("unexpected custom prompt: %s", custom)
+	}
+	readonly := systemPromptFor(store.Agent{
+		Name: "A", Role: "B", ToolsLevel: "readonly",
+	})
+	if !strings.Contains(readonly, "只读工具") {
+		t.Fatalf("unexpected readonly prompt: %s", readonly)
 	}
 }

@@ -86,6 +86,21 @@ func (r *SessionStateRepo) SetCursor(conversationID, agentID string, seq int64) 
 	return err
 }
 
+func (r *SessionStateRepo) Reset(conversationID, agentID string) error {
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err := r.db.Exec(
+		`INSERT INTO conversation_agent_state (
+			conversation_id, agent_id, pi_session_path, last_delivered_seq, last_active_at
+		) VALUES (?, ?, '', 0, ?)
+		ON CONFLICT(conversation_id, agent_id) DO UPDATE SET
+			pi_session_path='',
+			last_delivered_seq=0,
+			last_active_at=excluded.last_active_at`,
+		conversationID, agentID, now,
+	)
+	return err
+}
+
 func (r *SessionStateRepo) ToolsConfirmed(conversationID, agentID string) (bool, error) {
 	var confirmed int
 	err := r.db.QueryRow(

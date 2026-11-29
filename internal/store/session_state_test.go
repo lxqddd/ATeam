@@ -31,6 +31,21 @@ func TestSessionStateRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := repo.SetCursor("__default__", "__lead__", 42); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Reset("__default__", "__lead__"); err != nil {
+		t.Fatal(err)
+	}
+	path, err = repo.Get("__default__", "__lead__")
+	if err != nil || path != "" {
+		t.Fatalf("session path not reset: %q %v", path, err)
+	}
+	cursor, err := repo.Cursor("__default__", "__lead__")
+	if err != nil || cursor != 0 {
+		t.Fatalf("cursor not reset: %d %v", cursor, err)
+	}
+
 	confirmed, err := repo.ToolsConfirmed("__default__", "__lead__")
 	if err != nil || confirmed {
 		t.Fatalf("unexpected initial confirmation: %v %v", confirmed, err)

@@ -31,6 +31,7 @@ type ChatOptions struct {
 	Router            func(ctx context.Context, prompt string) (string, error)
 	Cursor            func(conversationID, agentID string) (int64, error)
 	Advance           func(conversationID, agentID string, seq int64) error
+	ResetSession      func(conversationID, agentID string) error
 	ToolsConfirmed    func(conversationID, agentID string) (bool, error)
 	SetToolsConfirmed func(conversationID, agentID string) error
 	RecordToolLogs    func(logs []store.ToolLog) error
@@ -54,6 +55,7 @@ type ChatService struct {
 	router            func(ctx context.Context, prompt string) (string, error)
 	cursor            func(conversationID, agentID string) (int64, error)
 	advance           func(conversationID, agentID string, seq int64) error
+	resetSession      func(conversationID, agentID string) error
 	toolsConfirmed    func(conversationID, agentID string) (bool, error)
 	setToolsConfirmed func(conversationID, agentID string) error
 	recordToolLogs    func(logs []store.ToolLog) error
@@ -104,6 +106,7 @@ func NewChatService(opts ChatOptions) *ChatService {
 		router:            opts.Router,
 		cursor:            opts.Cursor,
 		advance:           opts.Advance,
+		resetSession:      opts.ResetSession,
 		toolsConfirmed:    opts.ToolsConfirmed,
 		setToolsConfirmed: opts.SetToolsConfirmed,
 		recordToolLogs:    opts.RecordToolLogs,
@@ -567,10 +570,18 @@ func (s *ChatService) runReply(
 	var toolCalls []agent.ToolCall
 	var toolResults []agent.ToolResult
 	var usage agent.Usage
+	blocked := false
 	runErr := runner.Run(ctx, prompt, func(event agent.StreamEvent) {
 		switch event.Kind {
 		case agent.KindTextDelta:
+			if blocked {
+				return
+			}
 			content.WriteString(event.Delta)
+			if containsToolMarkup(content.String()) {
+				blocked = true
+				return
+			}
 			s.emitFn("conversation:message-delta", Delta{
 				MessageID: reply.ID, Kind: "text", Delta: event.Delta,
 			})
@@ -621,6 +632,15 @@ func (s *ChatService) runReply(
 			errText = runErr.Error()
 		}
 	}
+	if blocked {
+		status = "error"
+		errText = blockedToolMarkupError()
+		content.Reset()
+		thinking.Reset()
+		if s.resetSession != nil {
+			_ = s.resetSession(round.conversationID, agentID)
+		}
+	}
 	usageJSON := messageUsageJSON(usage)
 	_ = s.messages.UpdateParts(
 		reply.ID, content.String(),
@@ -652,7 +672,7 @@ func (s *ChatService) runReply(
 		}
 		statsCancel()
 	}
-	if runErr == nil {
+	if runErr == nil && !blocked {
 		success = true
 		if s.advance != nil && maxSeq > 0 {
 			_ = s.advance(round.conversationID, agentID, maxSeq)
