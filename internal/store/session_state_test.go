@@ -30,4 +30,16 @@ func TestSessionStateRepo(t *testing.T) {
 	if err := repo.Touch("__default__", "__lead__"); err != nil {
 		t.Fatal(err)
 	}
+
+	confirmed, err := repo.ToolsConfirmed("__default__", "__lead__")
+	if err != nil || confirmed {
+		t.Fatalf("unexpected initial confirmation: %v %v", confirmed, err)
+	}
+	if err := repo.SetToolsConfirmed("__default__", "__lead__"); err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err = repo.ToolsConfirmed("__default__", "__lead__")
+	if err != nil || !confirmed {
+		t.Fatalf("confirmation not persisted: %v %v", confirmed, err)
+	}
 }

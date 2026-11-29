@@ -55,3 +55,23 @@ func TestBuildTranscriptSkipsMessagesAtOrBeforeCursor(t *testing.T) {
 		t.Fatalf("max seq = %d, want 2", transcript.MaxSeq)
 	}
 }
+
+func TestBuildTranscriptDoesNotAdvancePastStreamingReply(t *testing.T) {
+	messages := []store.Message{
+		{Seq: 1, Role: "user", Content: "hi"},
+		{Seq: 2, Role: "agent", AgentID: "b", Status: "streaming", Content: ""},
+	}
+	names := map[string]string{"a": "Alice", "b": "Bob"}
+
+	first := BuildTranscript(messages, names, "a", 0, "Alice", "架构师")
+	if first.MaxSeq != 1 {
+		t.Fatalf("max seq = %d, want 1", first.MaxSeq)
+	}
+
+	messages[1].Content = "late answer"
+	messages[1].Status = "done"
+	second := BuildTranscript(messages, names, "a", first.MaxSeq, "Alice", "架构师")
+	if !strings.Contains(second.Text, "late answer") {
+		t.Fatalf("streaming reply was lost:\n%s", second.Text)
+	}
+}

@@ -43,6 +43,7 @@ export interface MessageRoute {
     "targets"?: string[] | null;
     "reason"?: string;
     "fallback"?: boolean;
+    "rerouted"?: boolean;
     "error"?: string;
 }
 

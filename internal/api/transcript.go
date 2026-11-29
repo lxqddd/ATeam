@@ -35,9 +35,6 @@ func BuildTranscript(
 		if message.Seq <= cursor {
 			continue
 		}
-		if message.Seq > maxSeq {
-			maxSeq = message.Seq
-		}
 		if message.Status == "deleted" || message.Role == "system" {
 			continue
 		}
@@ -51,7 +48,12 @@ func BuildTranscript(
 			builder.WriteString(message.Content)
 			builder.WriteString("\n\n")
 			included++
+			maxSeq = message.Seq
 		case "agent":
+			summaries := toolSummaries(message.ContentJSON)
+			if strings.TrimSpace(message.Content) == "" && len(summaries) == 0 {
+				continue
+			}
 			name := names[message.AgentID]
 			if name == "" {
 				name = "已删除成员"
@@ -61,13 +63,14 @@ func BuildTranscript(
 			builder.WriteString("] ")
 			builder.WriteString(message.Content)
 			builder.WriteString("\n")
-			for _, summary := range toolSummaries(message.ContentJSON) {
+			for _, summary := range summaries {
 				builder.WriteString("[工具调用] ")
 				builder.WriteString(summary)
 				builder.WriteString("\n")
 			}
 			builder.WriteString("\n")
 			included++
+			maxSeq = message.Seq
 		}
 	}
 

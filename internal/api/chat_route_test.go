@@ -180,8 +180,8 @@ func TestChatRoutesToDelegatedAgent(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timeout waiting for agent prompt")
 	}
-	if advances["a"] != reply.Seq {
-		t.Fatalf("advanced to %d, want %d", advances["a"], reply.Seq)
+	if advances["a"] != user.Seq {
+		t.Fatalf("advanced to %d, want %d", advances["a"], user.Seq)
 	}
 }
 

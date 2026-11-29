@@ -79,6 +79,23 @@ func (r *MessageRepo) Create(
 	}, nil
 }
 
+func (r *MessageRepo) Get(id string) (Message, error) {
+	var message Message
+	err := r.db.QueryRow(
+		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
+		        content_text, COALESCE(content_json,'[]'), status,
+		        COALESCE(route_json,''), error, created_at, updated_at
+		 FROM messages WHERE id=?`,
+		id,
+	).Scan(
+		&message.ID, &message.ConversationID, &message.Seq, &message.Role,
+		&message.AgentID, &message.Content, &message.ContentJSON,
+		&message.Status, &message.RouteJSON, &message.Error,
+		&message.CreatedAt, &message.UpdatedAt,
+	)
+	return message, err
+}
+
 func (r *MessageRepo) List(conversationID string) ([]Message, error) {
 	rows, err := r.db.Query(
 		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),

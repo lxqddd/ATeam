@@ -112,15 +112,17 @@ func main() {
 		return members, nil
 	}
 	chat := api.NewChatService(api.ChatOptions{
-		Messages:       messages,
-		Conversations:  conversationRepo,
-		ConversationID: "__default__",
-		Responder:      responder,
-		NewRunner:      piRuntime.Runner,
-		Members:        membersFor,
-		Router:         piRuntime.Route,
-		Cursor:         sessionState.Cursor,
-		Advance:        sessionState.SetCursor,
+		Messages:          messages,
+		Conversations:     conversationRepo,
+		ConversationID:    "__default__",
+		Responder:         responder,
+		NewRunner:         piRuntime.Runner,
+		Members:           membersFor,
+		Router:            piRuntime.Route,
+		Cursor:            sessionState.Cursor,
+		Advance:           sessionState.SetCursor,
+		ToolsConfirmed:    sessionState.ToolsConfirmed,
+		SetToolsConfirmed: sessionState.SetToolsConfirmed,
 	})
 
 	wailsApp := application.New(application.Options{

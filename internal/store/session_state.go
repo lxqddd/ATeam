@@ -85,3 +85,33 @@ func (r *SessionStateRepo) SetCursor(conversationID, agentID string, seq int64) 
 	)
 	return err
 }
+
+func (r *SessionStateRepo) ToolsConfirmed(conversationID, agentID string) (bool, error) {
+	var confirmed int
+	err := r.db.QueryRow(
+		`SELECT tools_confirmed FROM conversation_agent_state
+		 WHERE conversation_id=? AND agent_id=?`,
+		conversationID, agentID,
+	).Scan(&confirmed)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return confirmed != 0, nil
+}
+
+func (r *SessionStateRepo) SetToolsConfirmed(conversationID, agentID string) error {
+	_, err := r.db.Exec(
+		`INSERT INTO conversation_agent_state (
+			conversation_id, agent_id, pi_session_path, last_delivered_seq,
+			tools_confirmed, last_active_at
+		) VALUES (?, ?, '', 0, 1, ?)
+		ON CONFLICT(conversation_id, agent_id) DO UPDATE SET
+			tools_confirmed=1,
+			last_active_at=excluded.last_active_at`,
+		conversationID, agentID, time.Now().UTC().Format(time.RFC3339),
+	)
+	return err
+}
