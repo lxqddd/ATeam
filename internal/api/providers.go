@@ -25,6 +25,18 @@ type ProviderInput struct {
 	Enabled     bool   `json:"enabled"`
 }
 
+type ModelInput struct {
+	ProviderID      string   `json:"providerId"`
+	ModelKey        string   `json:"modelKey"`
+	DisplayName     string   `json:"displayName"`
+	ContextWindow   int      `json:"contextWindow"`
+	MaxTokens       int      `json:"maxTokens"`
+	Reasoning       bool     `json:"reasoning"`
+	InputModalities []string `json:"inputModalities"`
+	CostJSON        string   `json:"costJson"`
+	Enabled         bool     `json:"enabled"`
+}
+
 type providerTestFunc func(
 	ctx context.Context, provider store.Provider, model store.Model,
 	env map[string]string, piDir string,
@@ -273,6 +285,38 @@ func (s *ProviderService) SetModelEnabled(id string, enabled bool) error {
 		return err
 	}
 	return s.writeConfig()
+}
+
+func (s *ProviderService) SaveModel(input ModelInput) (store.Model, error) {
+	if input.ProviderID == "" || strings.TrimSpace(input.ModelKey) == "" {
+		return store.Model{}, fmt.Errorf("provider and model key are required")
+	}
+	modalities := input.InputModalities
+	if len(modalities) == 0 {
+		modalities = []string{"text"}
+	}
+	encodedInput, err := json.Marshal(modalities)
+	if err != nil {
+		return store.Model{}, err
+	}
+	model, err := s.repo.UpsertModel(store.Model{
+		ProviderID:      input.ProviderID,
+		ModelKey:        strings.TrimSpace(input.ModelKey),
+		DisplayName:     input.DisplayName,
+		ContextWindow:   input.ContextWindow,
+		MaxTokens:       input.MaxTokens,
+		Reasoning:       input.Reasoning,
+		InputModalities: string(encodedInput),
+		CostJSON:        input.CostJSON,
+		Enabled:         input.Enabled,
+	})
+	if err != nil {
+		return store.Model{}, err
+	}
+	if err := s.writeConfig(); err != nil {
+		return store.Model{}, err
+	}
+	return model, nil
 }
 
 func (s *ProviderService) SaveProviderKey(id, apiKey string) error {

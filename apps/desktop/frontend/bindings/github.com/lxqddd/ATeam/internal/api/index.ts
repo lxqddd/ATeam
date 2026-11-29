@@ -12,6 +12,7 @@ export {
 
 export type {
     Message,
+    ModelInput,
     ProviderInput,
     ProviderTestResult,
     Settings

@@ -49,6 +49,10 @@ export function RefreshModelsConfig(): $CancellablePromise<void> {
     return $Call.ByID(4074236794);
 }
 
+export function SaveModel(input: $models.ModelInput): $CancellablePromise<store$0.Model> {
+    return $Call.ByID(2956300383, input);
+}
+
 export function SaveProviderKey(id: string, apiKey: string): $CancellablePromise<void> {
     return $Call.ByID(771165030, id, apiKey);
 }

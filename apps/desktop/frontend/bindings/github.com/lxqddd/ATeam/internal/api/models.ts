@@ -12,6 +12,18 @@ export interface Message {
     "createdAt": string;
 }
 
+export interface ModelInput {
+    "providerId": string;
+    "modelKey": string;
+    "displayName": string;
+    "contextWindow": number;
+    "maxTokens": number;
+    "reasoning": boolean;
+    "inputModalities": string[] | null;
+    "costJson": string;
+    "enabled": boolean;
+}
+
 export interface ProviderInput {
     "kind": string;
     "presetKey": string;

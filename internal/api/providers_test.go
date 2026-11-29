@@ -227,3 +227,25 @@ func TestSaveProviderKeyUsesSecretStore(t *testing.T) {
 		t.Fatalf("unexpected secret: %q %v", value, err)
 	}
 }
+
+func TestSaveModel(t *testing.T) {
+	svc, repo, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("bailian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := svc.SaveModel(ModelInput{
+		ProviderID: provider.ID, ModelKey: "qwen-max", DisplayName: "Qwen Max",
+		ContextWindow: 131072, MaxTokens: 8192, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model.ModelKey != "qwen-max" || !model.Enabled {
+		t.Fatalf("unexpected model: %#v", model)
+	}
+	models, err := repo.ListModels(provider.ID)
+	if err != nil || len(models) != 1 {
+		t.Fatalf("unexpected models: %#v %v", models, err)
+	}
+}
