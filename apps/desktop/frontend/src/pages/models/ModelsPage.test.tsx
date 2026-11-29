@@ -104,6 +104,55 @@ describe("ModelsPage", () => {
     expect(screen.getByRole("button", { name: "测试连通性" })).toBeEnabled();
   });
 
+  it("fetches models before testing a provider without any", async () => {
+    mocks.listProviders.mockResolvedValue([
+      {
+        id: "p1",
+        kind: "preset",
+        providerKey: "opencode-go",
+        name: "OpenCode Go",
+        baseUrl: "",
+        apiType: "openai-completions",
+        envVar: "OPENCODE_API_KEY",
+        enabled: true,
+        createdAt: "2026-11-29T00:00:00Z",
+        updatedAt: "2026-11-29T00:00:00Z",
+      },
+    ]);
+    mocks.listModels.mockResolvedValue([]);
+    mocks.fetchModels.mockResolvedValue([
+      {
+        id: "m1",
+        providerId: "p1",
+        modelKey: "opencode-go-model",
+        displayName: "OpenCode Go Model",
+        contextWindow: 128000,
+        maxTokens: 8192,
+        reasoning: false,
+        inputModalities: '["text"]',
+        costJson: "{}",
+        enabled: true,
+      },
+    ]);
+    mocks.testProvider.mockResolvedValue({
+      success: true,
+      latencyMs: 12,
+      model: "opencode-go-model",
+      reply: "OK",
+    });
+    const user = userEvent.setup();
+    render(<ModelsPage />);
+
+    await screen.findByText("OpenCode Go");
+    await user.click(screen.getByRole("button", { name: "测试连通性" }));
+
+    expect(mocks.fetchModels).toHaveBeenCalledWith("p1");
+    expect(mocks.testProvider).toHaveBeenCalledWith("p1");
+    expect(
+      await screen.findByText(/测试通过：opencode-go-model/),
+    ).toBeInTheDocument();
+  });
+
   it("saves an API key while adding a model", async () => {
     mocks.listProviders.mockResolvedValue([
       {

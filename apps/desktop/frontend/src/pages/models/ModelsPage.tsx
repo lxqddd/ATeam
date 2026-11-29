@@ -91,10 +91,18 @@ export function ModelsPage() {
         return;
       }
       let keyError = "";
+      let fetchError = "";
+      let fetchedCount = 0;
       const trimmedKey = apiKey.trim();
       if (trimmedKey) {
         try {
           await ProviderService.SaveProviderKey(provider.id, trimmedKey);
+          try {
+            fetchedCount =
+              (await ProviderService.FetchModels(provider.id))?.length ?? 0;
+          } catch (cause) {
+            fetchError = errorText(cause);
+          }
         } catch (cause) {
           keyError = errorText(cause);
         }
@@ -104,6 +112,13 @@ export function ModelsPage() {
       setBusy("");
       if (keyError) {
         setError(keyError);
+      } else if (fetchError) {
+        setNotice(t("models.notice.createdWithKey"));
+        setError(t("models.notice.fetchFailed", { error: fetchError }));
+      } else if (fetchedCount > 0) {
+        setNotice(
+          t("models.notice.createdWithKeyAndModels", { count: fetchedCount }),
+        );
       } else {
         setNotice(
           t(trimmedKey ? "models.notice.createdWithKey" : "models.notice.created"),
@@ -157,6 +172,16 @@ export function ModelsPage() {
     setError("");
     setNotice("");
     try {
+      let available = models[provider.id] ?? [];
+      if (!available.some((model) => model.enabled)) {
+        const fetched = (await ProviderService.FetchModels(provider.id)) ?? [];
+        available = fetched;
+        if (!available.some((model) => model.enabled)) {
+          setError(t("models.test.noModels"));
+          return;
+        }
+        await load();
+      }
       const result = await ProviderService.TestProvider(provider.id);
       setTestResults((prev) => ({ ...prev, [provider.id]: result }));
       await load();

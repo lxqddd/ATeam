@@ -107,7 +107,7 @@ export function ProviderCard({
             label={t("models.card.test")}
             icon={FlaskConical}
             onClick={onTest}
-            disabled={busy || models.length === 0}
+            disabled={busy}
           />
           <IconButton label={t("models.card.fetch")} icon={RefreshCw} onClick={onFetch} disabled={busy} />
           <IconButton label={t("models.card.addModel")} icon={Plus} onClick={onAddModel} disabled={busy} />
