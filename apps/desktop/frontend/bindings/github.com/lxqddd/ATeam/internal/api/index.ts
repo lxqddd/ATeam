@@ -9,6 +9,7 @@ import * as ProviderService from "./providerservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as TeamService from "./teamservice.js";
 import * as ToolService from "./toolservice.js";
+import * as UsageService from "./usageservice.js";
 export {
     AgentService,
     BackgroundService,
@@ -17,7 +18,8 @@ export {
     ProviderService,
     SettingsService,
     TeamService,
-    ToolService
+    ToolService,
+    UsageService
 };
 
 export type {
@@ -26,6 +28,7 @@ export type {
     ConversationView,
     Message,
     MessageRoute,
+    MessageUsage,
     ModelInput,
     ProviderInput,
     ProviderTestResult,

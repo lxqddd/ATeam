@@ -20,6 +20,7 @@ type chatTestEnv struct {
 	advances  map[string]int64
 	confirmed map[string]bool
 	toolLogs  []store.ToolLog
+	stats     map[string]agent.SessionStats
 	mu        sync.Mutex
 }
 
@@ -65,6 +66,7 @@ func newChatTestEnv(
 		messages:  store.NewMessageRepo(db),
 		advances:  map[string]int64{},
 		confirmed: map[string]bool{},
+		stats:     map[string]agent.SessionStats{},
 	}
 	env.svc = NewChatService(ChatOptions{
 		Messages:       env.messages,
@@ -95,6 +97,19 @@ func newChatTestEnv(
 		RecordToolLogs: func(logs []store.ToolLog) error {
 			env.mu.Lock()
 			env.toolLogs = append(env.toolLogs, logs...)
+			env.mu.Unlock()
+			return nil
+		},
+		SessionStats: func(
+			ctx context.Context, runner *agent.Runner,
+		) (*agent.SessionStats, error) {
+			return runner.Stats(ctx)
+		},
+		RecordAgentUsage: func(
+			_ string, agentID string, stats agent.SessionStats,
+		) error {
+			env.mu.Lock()
+			env.stats[agentID] = stats
 			env.mu.Unlock()
 			return nil
 		},
@@ -165,6 +180,9 @@ func (c *controlledClient) Prompt(_ context.Context, text string) error {
 
 func (c *controlledClient) Events() <-chan json.RawMessage { return c.events }
 func (c *controlledClient) Close() error                   { return nil }
+func (c *controlledClient) Call(context.Context, string) (json.RawMessage, error) {
+	return nil, nil
+}
 
 func controlledRunner() (
 	func(context.Context, string, string) (*agent.Runner, func(), error),
@@ -364,6 +382,9 @@ type failingPromptClient struct {
 func (c *failingPromptClient) Prompt(context.Context, string) error { return c.err }
 func (c *failingPromptClient) Events() <-chan json.RawMessage       { return nil }
 func (c *failingPromptClient) Close() error                         { return nil }
+func (c *failingPromptClient) Call(context.Context, string) (json.RawMessage, error) {
+	return nil, nil
+}
 
 func TestRerouteCancelsOldTarget(t *testing.T) {
 	newRunner, runs, prompts := controlledRunner()
@@ -575,6 +596,60 @@ func TestToolConfirmationOnlyBlocksFullAgent(t *testing.T) {
 	case <-events.confirm:
 		t.Fatal("confirmation should be remembered per conversation and agent")
 	default:
+	}
+}
+
+type usageClient struct {
+	events chan json.RawMessage
+	stats  json.RawMessage
+}
+
+func (c *usageClient) Prompt(context.Context, string) error { return nil }
+func (c *usageClient) Events() <-chan json.RawMessage       { return c.events }
+func (c *usageClient) Close() error                         { return nil }
+func (c *usageClient) Call(context.Context, string) (json.RawMessage, error) {
+	return c.stats, nil
+}
+
+func TestChatPersistsUsageAndStats(t *testing.T) {
+	newRunner := func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, 2)
+		events <- json.RawMessage(`{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"output":5,"cacheRead":2,"cacheWrite":1,"totalTokens":18,"cost":{"total":0.002}}}}`)
+		events <- json.RawMessage(`{"type":"agent_settled"}`)
+		close(events)
+		return agent.NewRunner(&usageClient{
+			events: events,
+			stats: json.RawMessage(
+				`{"tokens":{"input":100,"output":20,"total":120},"cost":0.5,"contextUsage":{"tokens":500,"contextWindow":1000,"percent":50}}`,
+			),
+		}), func() {}, nil
+	}
+	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
+	events := attachChatEvents(env.svc)
+
+	if _, err := env.svc.SendMessage("__default__", "count", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	done := waitMessage(t, events.done)
+	if done.Usage == nil || done.Usage.Total != 18 || done.Usage.Cost != 0.002 {
+		t.Fatalf("unexpected message usage: %#v", done.Usage)
+	}
+
+	messages, err := env.svc.GetMessages("__default__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if messages[1].Usage == nil || messages[1].Usage.Input != 10 {
+		t.Fatalf("usage not persisted: %#v", messages[1].Usage)
+	}
+
+	env.mu.Lock()
+	stats := env.stats["a"]
+	env.mu.Unlock()
+	if stats.Tokens.Total != 120 || stats.Cost != 0.5 ||
+		stats.ContextUsage == nil || stats.ContextUsage.Percent == nil ||
+		*stats.ContextUsage.Percent != 50 {
+		t.Fatalf("stats not recorded: %#v", stats)
 	}
 }
 

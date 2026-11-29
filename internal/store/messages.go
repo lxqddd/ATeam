@@ -18,6 +18,7 @@ type Message struct {
 	ContentJSON    string `json:"contentJson,omitempty"`
 	Status         string `json:"status"`
 	RouteJSON      string `json:"routeJson,omitempty"`
+	UsageJSON      string `json:"usageJson,omitempty"`
 	Error          string `json:"error,omitempty"`
 	CreatedAt      string `json:"createdAt"`
 	UpdatedAt      string `json:"updatedAt"`
@@ -84,13 +85,14 @@ func (r *MessageRepo) Get(id string) (Message, error) {
 	err := r.db.QueryRow(
 		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
 		        content_text, COALESCE(content_json,'[]'), status,
-		        COALESCE(route_json,''), error, created_at, updated_at
+		        COALESCE(route_json,''), COALESCE(usage_json,''), error,
+		        created_at, updated_at
 		 FROM messages WHERE id=?`,
 		id,
 	).Scan(
 		&message.ID, &message.ConversationID, &message.Seq, &message.Role,
 		&message.AgentID, &message.Content, &message.ContentJSON,
-		&message.Status, &message.RouteJSON, &message.Error,
+		&message.Status, &message.RouteJSON, &message.UsageJSON, &message.Error,
 		&message.CreatedAt, &message.UpdatedAt,
 	)
 	return message, err
@@ -100,7 +102,8 @@ func (r *MessageRepo) List(conversationID string) ([]Message, error) {
 	rows, err := r.db.Query(
 		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
 		        content_text, COALESCE(content_json,'[]'), status,
-		        COALESCE(route_json,''), error, created_at, updated_at
+		        COALESCE(route_json,''), COALESCE(usage_json,''), error,
+		        created_at, updated_at
 		 FROM messages
 		 WHERE conversation_id=? AND status <> 'deleted'
 		 ORDER BY seq ASC`,
@@ -117,8 +120,8 @@ func (r *MessageRepo) List(conversationID string) ([]Message, error) {
 		if err := rows.Scan(
 			&message.ID, &message.ConversationID, &message.Seq, &message.Role,
 			&message.AgentID, &message.Content, &message.ContentJSON,
-			&message.Status, &message.RouteJSON, &message.Error,
-			&message.CreatedAt, &message.UpdatedAt,
+			&message.Status, &message.RouteJSON, &message.UsageJSON,
+			&message.Error, &message.CreatedAt, &message.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -132,17 +135,18 @@ func (r *MessageRepo) Update(id, content, status, errText string) error {
 	if err != nil {
 		return err
 	}
-	return r.UpdateParts(id, content, contentJSON, status, errText)
+	return r.UpdateParts(id, content, contentJSON, "", status, errText)
 }
 
 func (r *MessageRepo) UpdateParts(
-	id, content, contentJSON, status, errText string,
+	id, content, contentJSON, usageJSON, status, errText string,
 ) error {
 	_, err := r.db.Exec(
 		`UPDATE messages
-		 SET content_json=?, content_text=?, status=?, error=?, updated_at=?
+		 SET content_json=?, content_text=?, usage_json=?, status=?, error=?,
+		     updated_at=?
 		 WHERE id=?`,
-		contentJSON, content, status, errText,
+		contentJSON, content, usageJSON, status, errText,
 		time.Now().UTC().Format(time.RFC3339), id,
 	)
 	return err

@@ -3,6 +3,7 @@
 
 export type {
     Agent,
+    AgentUsage,
     Model,
     Provider,
     Team,

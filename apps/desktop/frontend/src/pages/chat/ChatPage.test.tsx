@@ -56,6 +56,7 @@ vi.mock("../../lib/events", () => ({
   onMessageUpdated: () => () => {},
   onMessageDeleted: () => () => {},
   onMessagePart: () => () => {},
+  onUsage: () => () => {},
   onRouting: (cb: (event: Record<string, unknown>) => void) => {
     eventCallbacks.routing = cb;
     return () => {};

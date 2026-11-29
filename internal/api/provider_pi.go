@@ -85,7 +85,7 @@ func runProviderTest(
 	}
 	defer client.Close()
 
-	runner := agent.NewRunner(client)
+	runner := agent.NewRunner(piAgentClient{client})
 	start := time.Now()
 	var reply strings.Builder
 	err = runner.Run(ctx, "Reply with OK.", func(event agent.StreamEvent) {

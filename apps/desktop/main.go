@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"log"
 	"log/slog"
 	"path/filepath"
 
+	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/media"
@@ -70,6 +72,8 @@ func main() {
 	sessionState := store.NewSessionStateRepo(db)
 	toolLogs := store.NewToolLogRepo(db)
 	toolService := api.NewToolService(toolLogs)
+	usageRepo := store.NewUsageRepo(db)
+	usageService := api.NewUsageService(usageRepo)
 	piRuntime := api.NewPiRuntime(
 		dirs, agentRepo, providerRepo, conversationRepo, sessionState,
 		settingsRepo, secrets,
@@ -127,6 +131,31 @@ func main() {
 		ToolsConfirmed:    sessionState.ToolsConfirmed,
 		SetToolsConfirmed: sessionState.SetToolsConfirmed,
 		RecordToolLogs:    toolLogs.CreateMany,
+		SessionStats: func(
+			ctx context.Context, runner *agent.Runner,
+		) (*agent.SessionStats, error) {
+			return runner.Stats(ctx)
+		},
+		RecordAgentUsage: func(
+			conversationID, agentID string, stats agent.SessionStats,
+		) error {
+			usage := store.AgentUsage{
+				ConversationID:   conversationID,
+				AgentID:          agentID,
+				InputTokens:      stats.Tokens.Input,
+				OutputTokens:     stats.Tokens.Output,
+				CacheReadTokens:  stats.Tokens.CacheRead,
+				CacheWriteTokens: stats.Tokens.CacheWrite,
+				TotalTokens:      stats.Tokens.Total,
+				Cost:             stats.Cost,
+			}
+			if stats.ContextUsage != nil {
+				usage.ContextTokens = stats.ContextUsage.Tokens
+				usage.ContextWindow = stats.ContextUsage.ContextWindow
+				usage.ContextPercent = stats.ContextUsage.Percent
+			}
+			return usageRepo.Upsert(usage)
+		},
 	})
 
 	wailsApp := application.New(application.Options{
@@ -143,6 +172,7 @@ func main() {
 			application.NewService(conversationService),
 			application.NewService(chat),
 			application.NewService(toolService),
+			application.NewService(usageService),
 			application.NewServiceWithOptions(avatars, application.ServiceOptions{
 				Route: "/media/avatars",
 			}),

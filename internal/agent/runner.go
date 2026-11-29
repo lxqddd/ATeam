@@ -14,6 +14,7 @@ const (
 	KindThinkingDelta StreamKind = "thinking_delta"
 	KindToolCall      StreamKind = "tool_call"
 	KindToolResult    StreamKind = "tool_result"
+	KindUsage         StreamKind = "usage"
 	KindDone          StreamKind = "done"
 	KindError         StreamKind = "error"
 )
@@ -31,17 +32,40 @@ type ToolResult struct {
 	IsError bool
 }
 
+type Usage struct {
+	Input      int64
+	Output     int64
+	CacheRead  int64
+	CacheWrite int64
+	Total      int64
+	Cost       float64
+}
+
+type SessionStats struct {
+	Tokens       Usage         `json:"tokens"`
+	Cost         float64       `json:"cost"`
+	ContextUsage *ContextUsage `json:"contextUsage"`
+}
+
+type ContextUsage struct {
+	Tokens        *int64   `json:"tokens"`
+	ContextWindow int64    `json:"contextWindow"`
+	Percent       *float64 `json:"percent"`
+}
+
 type StreamEvent struct {
 	Kind       StreamKind
 	Delta      string
 	ToolCall   *ToolCall
 	ToolResult *ToolResult
+	Usage      *Usage
 	Err        error
 }
 
 type Client interface {
 	Prompt(ctx context.Context, text string) error
 	Events() <-chan json.RawMessage
+	Call(ctx context.Context, command string) (json.RawMessage, error)
 	Close() error
 }
 
@@ -51,6 +75,18 @@ type Runner struct {
 
 func NewRunner(client Client) *Runner {
 	return &Runner{client: client}
+}
+
+func (r *Runner) Stats(ctx context.Context) (*SessionStats, error) {
+	data, err := r.client.Call(ctx, "get_session_stats")
+	if err != nil {
+		return nil, err
+	}
+	var stats SessionStats
+	if err := json.Unmarshal(data, &stats); err != nil {
+		return nil, fmt.Errorf("decode session stats: %w", err)
+	}
+	return &stats, nil
 }
 
 func (r *Runner) Run(ctx context.Context, prompt string, emit func(StreamEvent)) error {
@@ -86,11 +122,24 @@ func (r *Runner) Run(ctx context.Context, prompt string, emit func(StreamEvent))
 
 func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 	var envelope struct {
-		Type                  string          `json:"type"`
-		ToolCallID            string          `json:"toolCallId"`
-		ToolName              string          `json:"toolName"`
-		Result                json.RawMessage `json:"result"`
-		IsError               bool            `json:"isError"`
+		Type       string          `json:"type"`
+		ToolCallID string          `json:"toolCallId"`
+		ToolName   string          `json:"toolName"`
+		Result     json.RawMessage `json:"result"`
+		IsError    bool            `json:"isError"`
+		Message    *struct {
+			Role  string `json:"role"`
+			Usage *struct {
+				Input      int64 `json:"input"`
+				Output     int64 `json:"output"`
+				CacheRead  int64 `json:"cacheRead"`
+				CacheWrite int64 `json:"cacheWrite"`
+				Total      int64 `json:"totalTokens"`
+				Cost       struct {
+					Total float64 `json:"total"`
+				} `json:"cost"`
+			} `json:"usage"`
+		} `json:"message"`
 		AssistantMessageEvent *struct {
 			Type  string `json:"type"`
 			Delta string `json:"delta"`
@@ -109,6 +158,23 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		return nil, true, nil
 	case "agent_end":
 		return nil, false, nil
+	case "message_end":
+		if envelope.Message == nil || envelope.Message.Role != "assistant" ||
+			envelope.Message.Usage == nil {
+			return nil, false, nil
+		}
+		used := envelope.Message.Usage
+		if used.Total == 0 && used.Input == 0 && used.Output == 0 {
+			return nil, false, nil
+		}
+		return &StreamEvent{Kind: KindUsage, Usage: &Usage{
+			Input:      used.Input,
+			Output:     used.Output,
+			CacheRead:  used.CacheRead,
+			CacheWrite: used.CacheWrite,
+			Total:      used.Total,
+			Cost:       used.Cost.Total,
+		}}, false, nil
 	case "tool_execution_end":
 		return &StreamEvent{Kind: KindToolResult, ToolResult: &ToolResult{
 			CallID:  envelope.ToolCallID,

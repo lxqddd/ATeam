@@ -25,6 +25,9 @@ func (c *recordingAgentClient) Prompt(_ context.Context, text string) error {
 
 func (c *recordingAgentClient) Events() <-chan json.RawMessage { return c.events }
 func (c *recordingAgentClient) Close() error                   { return nil }
+func (c *recordingAgentClient) Call(context.Context, string) (json.RawMessage, error) {
+	return nil, nil
+}
 
 func routingMembers() []store.Agent {
 	return []store.Agent{

@@ -42,6 +42,7 @@ export interface Message {
     "error"?: string;
     "seq": number;
     "route"?: MessageRoute | null;
+    "usage"?: MessageUsage | null;
     "createdAt": string;
 }
 
@@ -52,6 +53,15 @@ export interface MessageRoute {
     "fallback"?: boolean;
     "rerouted"?: boolean;
     "error"?: string;
+}
+
+export interface MessageUsage {
+    "input": number;
+    "output": number;
+    "cacheRead": number;
+    "cacheWrite": number;
+    "total": number;
+    "cost": number;
 }
 
 export interface ModelInput {

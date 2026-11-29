@@ -25,7 +25,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return agent.NewRunner(client), func() { _ = client.Close() }, nil
+		return agent.NewRunner(piAgentClient{client}), func() { _ = client.Close() }, nil
 	})
 
 	var mu sync.Mutex

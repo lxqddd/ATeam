@@ -17,6 +17,21 @@ export interface Agent {
     "updatedAt": string;
 }
 
+export interface AgentUsage {
+    "conversationId": string;
+    "agentId": string;
+    "inputTokens": number;
+    "outputTokens": number;
+    "cacheReadTokens": number;
+    "cacheWriteTokens": number;
+    "totalTokens": number;
+    "cost": number;
+    "contextTokens"?: number | null;
+    "contextWindow": number;
+    "contextPercent"?: number | null;
+    "updatedAt": string;
+}
+
 export interface Model {
     "id": string;
     "providerId": string;

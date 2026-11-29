@@ -34,6 +34,12 @@ type ChatOptions struct {
 	ToolsConfirmed    func(conversationID, agentID string) (bool, error)
 	SetToolsConfirmed func(conversationID, agentID string) error
 	RecordToolLogs    func(logs []store.ToolLog) error
+	SessionStats      func(
+		ctx context.Context, runner *agent.Runner,
+	) (*agent.SessionStats, error)
+	RecordAgentUsage func(
+		conversationID, agentID string, stats agent.SessionStats,
+	) error
 }
 
 type ChatService struct {
@@ -51,7 +57,13 @@ type ChatService struct {
 	toolsConfirmed    func(conversationID, agentID string) (bool, error)
 	setToolsConfirmed func(conversationID, agentID string) error
 	recordToolLogs    func(logs []store.ToolLog) error
-	emitFn            func(name string, data any)
+	sessionStats      func(
+		ctx context.Context, runner *agent.Runner,
+	) (*agent.SessionStats, error)
+	recordAgentUsage func(
+		conversationID, agentID string, stats agent.SessionStats,
+	) error
+	emitFn func(name string, data any)
 
 	mu            sync.Mutex
 	active        map[string]context.CancelFunc
@@ -95,6 +107,8 @@ func NewChatService(opts ChatOptions) *ChatService {
 		toolsConfirmed:    opts.ToolsConfirmed,
 		setToolsConfirmed: opts.SetToolsConfirmed,
 		recordToolLogs:    opts.RecordToolLogs,
+		sessionStats:      opts.SessionStats,
+		recordAgentUsage:  opts.RecordAgentUsage,
 		emitFn:            emitEvent,
 		active:            map[string]context.CancelFunc{},
 		rounds:            map[string]*roundState{},
@@ -118,6 +132,15 @@ type MessageRoute struct {
 	Error    string   `json:"error,omitempty"`
 }
 
+type MessageUsage struct {
+	Input      int64   `json:"input"`
+	Output     int64   `json:"output"`
+	CacheRead  int64   `json:"cacheRead"`
+	CacheWrite int64   `json:"cacheWrite"`
+	Total      int64   `json:"total"`
+	Cost       float64 `json:"cost"`
+}
+
 type Message struct {
 	ID             string        `json:"id"`
 	ConversationID string        `json:"conversationId"`
@@ -129,6 +152,7 @@ type Message struct {
 	Error          string        `json:"error,omitempty"`
 	Seq            int64         `json:"seq"`
 	Route          *MessageRoute `json:"route,omitempty"`
+	Usage          *MessageUsage `json:"usage,omitempty"`
 	CreatedAt      string        `json:"createdAt"`
 }
 
@@ -160,6 +184,11 @@ type MessagePartEvent struct {
 	Part      messagePart `json:"part"`
 }
 
+type UsageEvent struct {
+	ConversationID string `json:"conversationId"`
+	AgentID        string `json:"agentId"`
+}
+
 func toAPIMessage(message store.Message) Message {
 	out := Message{
 		ID:             message.ID,
@@ -177,6 +206,12 @@ func toAPIMessage(message store.Message) Message {
 		var route MessageRoute
 		if err := json.Unmarshal([]byte(message.RouteJSON), &route); err == nil {
 			out.Route = &route
+		}
+	}
+	if message.UsageJSON != "" {
+		var usage MessageUsage
+		if err := json.Unmarshal([]byte(message.UsageJSON), &usage); err == nil {
+			out.Usage = &usage
 		}
 	}
 	return out
@@ -503,7 +538,7 @@ func (s *ChatService) runReply(
 	}()
 
 	if ok, status, errText := s.requireToolsConfirmation(ctx, reply, agentID); !ok {
-		_ = s.messages.UpdateParts(reply.ID, "", "[]", status, errText)
+		_ = s.messages.UpdateParts(reply.ID, "", "[]", "", status, errText)
 		reply.Content = ""
 		reply.ContentJSON = "[]"
 		reply.Status = status
@@ -531,6 +566,7 @@ func (s *ChatService) runReply(
 	var thinking strings.Builder
 	var toolCalls []agent.ToolCall
 	var toolResults []agent.ToolResult
+	var usage agent.Usage
 	runErr := runner.Run(ctx, prompt, func(event agent.StreamEvent) {
 		switch event.Kind {
 		case agent.KindTextDelta:
@@ -543,6 +579,10 @@ func (s *ChatService) runReply(
 			s.emitFn("conversation:message-delta", Delta{
 				MessageID: reply.ID, Kind: "thinking", Delta: event.Delta,
 			})
+		case agent.KindUsage:
+			if event.Usage != nil {
+				usage = addUsage(usage, *event.Usage)
+			}
 		case agent.KindToolCall:
 			if event.ToolCall == nil {
 				return
@@ -581,17 +621,36 @@ func (s *ChatService) runReply(
 			errText = runErr.Error()
 		}
 	}
+	usageJSON := messageUsageJSON(usage)
 	_ = s.messages.UpdateParts(
 		reply.ID, content.String(),
 		contentPartsJSON(
 			content.String(), thinking.String(), toolCalls, toolResults,
 		),
-		status, errText,
+		usageJSON, status, errText,
 	)
 	if s.recordToolLogs != nil && (len(toolCalls) > 0 || len(toolResults) > 0) {
 		_ = s.recordToolLogs(buildToolLogs(
 			round.conversationID, agentID, reply.ID, toolCalls, toolResults,
 		))
+	}
+	if s.sessionStats != nil {
+		statsCtx, statsCancel := context.WithTimeout(
+			context.Background(), 10*time.Second,
+		)
+		if stats, err := s.sessionStats(statsCtx, runner); err == nil &&
+			stats != nil {
+			if s.recordAgentUsage != nil {
+				_ = s.recordAgentUsage(
+					round.conversationID, agentID, *stats,
+				)
+			}
+			s.emitFn("conversation:usage", UsageEvent{
+				ConversationID: round.conversationID,
+				AgentID:        agentID,
+			})
+		}
+		statsCancel()
 	}
 	if runErr == nil {
 		success = true
@@ -605,7 +664,16 @@ func (s *ChatService) runReply(
 	reply.Content = content.String()
 	reply.Status = status
 	reply.Error = errText
-	s.emitFn("conversation:message-updated", toAPIMessage(reply))
+	reply.UsageJSON = usageJSON
+	updated := toAPIMessage(reply)
+	if usageJSON != "" {
+		updated.Usage = &MessageUsage{
+			Input: usage.Input, Output: usage.Output,
+			CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite,
+			Total: usage.Total, Cost: usage.Cost,
+		}
+	}
+	s.emitFn("conversation:message-updated", updated)
 }
 
 func (s *ChatService) requireToolsConfirmation(
@@ -848,7 +916,7 @@ func (s *ChatService) RetryMessage(messageID string) error {
 	round := newRound(conversationID, user, user.Content, nil)
 	round.pending = 2
 	s.rounds[conversationID] = round
-	_ = s.messages.UpdateParts(message.ID, "", "[]", "streaming", "")
+	_ = s.messages.UpdateParts(message.ID, "", "[]", "", "streaming", "")
 	message.Content = ""
 	message.ContentJSON = "[]"
 	message.Status = "streaming"
@@ -919,6 +987,32 @@ func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error 
 	s.emitRoute(conversationID, userMessageID, "reroute", route)
 	s.createAndLaunch(round, targetAgentID, round.text)
 	return nil
+}
+
+func addUsage(total, next agent.Usage) agent.Usage {
+	total.Input += next.Input
+	total.Output += next.Output
+	total.CacheRead += next.CacheRead
+	total.CacheWrite += next.CacheWrite
+	total.Total += next.Total
+	total.Cost += next.Cost
+	return total
+}
+
+func messageUsageJSON(usage agent.Usage) string {
+	if usage.Total == 0 && usage.Input == 0 && usage.Output == 0 &&
+		usage.Cost == 0 {
+		return ""
+	}
+	encoded, err := json.Marshal(MessageUsage{
+		Input: usage.Input, Output: usage.Output,
+		CacheRead: usage.CacheRead, CacheWrite: usage.CacheWrite,
+		Total: usage.Total, Cost: usage.Cost,
+	})
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
 }
 
 type messagePart struct {

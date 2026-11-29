@@ -79,7 +79,7 @@ func (r *PiRuntime) Runner(
 	}
 	_ = r.state.Touch(conversationID, agentID)
 
-	return agent.NewRunner(client), func() { _ = client.Close() }, nil
+	return agent.NewRunner(piAgentClient{client}), func() { _ = client.Close() }, nil
 }
 
 func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
@@ -123,7 +123,7 @@ func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
 	defer client.Close()
 
 	var reply strings.Builder
-	err = agent.NewRunner(client).Run(ctx, prompt, func(event agent.StreamEvent) {
+	err = agent.NewRunner(piAgentClient{client}).Run(ctx, prompt, func(event agent.StreamEvent) {
 		if event.Kind == agent.KindTextDelta {
 			reply.WriteString(event.Delta)
 		}

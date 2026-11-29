@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   AtSign,
+  Gauge,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -28,6 +29,7 @@ import {
   onMessageUpdated,
   onRouting,
   onToolConfirmation,
+  onUsage,
   type MessagePart,
   type MessagePayload,
   type ToolConfirmationPayload,
@@ -46,6 +48,7 @@ import { TeamsDialog } from "./TeamsDialog";
 import { ToolCallCard } from "./ToolCallCard";
 import { mergeToolParts, pairToolParts } from "./toolParts";
 import { ToolLogsDialog } from "./ToolLogsDialog";
+import { UsageDialog } from "./UsageDialog";
 
 const LEAD_AGENT_ID = "__lead__";
 const FALLBACK_CONVERSATION_ID = "__default__";
@@ -56,6 +59,18 @@ type PendingConfirmation = ToolConfirmationPayload & { agentName: string };
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+function formatTokenCount(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return String(value);
+}
+
+function formatCost(value: number): string {
+  if (value <= 0) return "$0";
+  if (value < 0.01) return `$${value.toFixed(4)}`;
+  return `$${value.toFixed(2)}`;
 }
 
 function toMessage(payload: MessagePayload, conversationID: string): Message {
@@ -164,6 +179,8 @@ export function ChatPage() {
   const [liveParts, setLiveParts] = useState<Record<string, MessagePart[]>>({});
   const [liveThinking, setLiveThinking] = useState<Record<string, string>>({});
   const [toolLogsOpen, setToolLogsOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
+  const [usageRefresh, setUsageRefresh] = useState(0);
   const [pendingConfirmations, setPendingConfirmations] = useState<
     PendingConfirmation[]
   >([]);
@@ -386,6 +403,11 @@ export function ChatPage() {
       }));
     });
 
+    const offUsage = onUsage((event) => {
+      if (event.conversationId !== conversationID) return;
+      setUsageRefresh((current) => current + 1);
+    });
+
     const offRouting = onRouting((event) => {
       if (event.conversationId !== conversationID) return;
       setRoutingIDs((previous) => {
@@ -437,6 +459,7 @@ export function ChatPage() {
       offUpdated();
       offDeleted();
       offPart();
+      offUsage();
       offRouting();
       offConfirmation();
       offError();
@@ -662,6 +685,14 @@ export function ChatPage() {
           <button
             type="button"
             className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+            onClick={() => setUsageOpen(true)}
+          >
+            <Gauge size={12} />
+            用量
+          </button>
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
             onClick={() => setToolLogsOpen(true)}
           >
             <Wrench size={12} />
@@ -794,6 +825,12 @@ export function ChatPage() {
                       </button>
                     )}
                   <CopyButton text={message.content} />
+                  {message.usage && (
+                    <span className="text-[10px] text-ink-subtle">
+                      {formatTokenCount(message.usage.total)} tokens ·{" "}
+                      {formatCost(message.usage.cost)}
+                    </span>
+                  )}
                   {message.status !== "streaming" && (
                     <button
                       type="button"
@@ -988,6 +1025,13 @@ export function ChatPage() {
           </div>
         </div>
       )}
+      <UsageDialog
+        open={usageOpen}
+        conversationID={conversationID}
+        agentName={agentName}
+        refreshKey={usageRefresh}
+        onClose={() => setUsageOpen(false)}
+      />
       <ToolLogsDialog
         open={toolLogsOpen}
         conversationID={conversationID}

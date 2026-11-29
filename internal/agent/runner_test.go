@@ -9,11 +9,15 @@ import (
 
 type fakeClient struct {
 	events chan json.RawMessage
+	stats  json.RawMessage
 }
 
 func (f *fakeClient) Prompt(context.Context, string) error { return nil }
 func (f *fakeClient) Events() <-chan json.RawMessage       { return f.events }
 func (f *fakeClient) Close() error                         { return nil }
+func (f *fakeClient) Call(context.Context, string) (json.RawMessage, error) {
+	return f.stats, nil
+}
 
 func TestRunnerEmitsTextDeltas(t *testing.T) {
 	events := make(chan json.RawMessage, 4)
@@ -56,6 +60,44 @@ func TestRunnerEmitsToolCalls(t *testing.T) {
 	if len(calls) != 1 || calls[0].Name != "read" ||
 		!strings.Contains(calls[0].Arguments, `"path":"a.go"`) {
 		t.Fatalf("unexpected tool calls: %#v", calls)
+	}
+}
+
+func TestRunnerEmitsUsage(t *testing.T) {
+	events := make(chan json.RawMessage, 2)
+	events <- json.RawMessage(`{"type":"message_end","message":{"role":"assistant","usage":{"input":10,"output":5,"cacheRead":2,"cacheWrite":1,"totalTokens":18,"cost":{"total":0.002}}}}`)
+	events <- json.RawMessage(`{"type":"agent_settled"}`)
+	close(events)
+
+	runner := NewRunner(&fakeClient{events: events})
+	var usage *Usage
+	err := runner.Run(context.Background(), "hi", func(event StreamEvent) {
+		if event.Kind == KindUsage {
+			usage = event.Usage
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if usage == nil || usage.Total != 18 || usage.Input != 10 ||
+		usage.CacheRead != 2 || usage.Cost != 0.002 {
+		t.Fatalf("unexpected usage: %#v", usage)
+	}
+}
+
+func TestRunnerReadsSessionStats(t *testing.T) {
+	client := &fakeClient{stats: json.RawMessage(
+		`{"tokens":{"input":100,"output":20,"total":120},"cost":0.5,"contextUsage":{"tokens":500,"contextWindow":1000,"percent":50}}`,
+	)}
+	runner := NewRunner(client)
+	stats, err := runner.Stats(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Tokens.Total != 120 || stats.Cost != 0.5 ||
+		stats.ContextUsage == nil || stats.ContextUsage.Percent == nil ||
+		*stats.ContextUsage.Percent != 50 {
+		t.Fatalf("unexpected stats: %#v", stats)
 	}
 }
 
@@ -121,6 +163,9 @@ type failingClient struct{}
 func (f *failingClient) Prompt(context.Context, string) error { return errPrompt }
 func (f *failingClient) Events() <-chan json.RawMessage       { return nil }
 func (f *failingClient) Close() error                         { return nil }
+func (f *failingClient) Call(context.Context, string) (json.RawMessage, error) {
+	return nil, nil
+}
 
 var errPrompt = &promptError{}
 

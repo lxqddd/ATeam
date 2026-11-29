@@ -50,6 +50,11 @@ export type MessagePartPayload = {
   part: MessagePart;
 };
 
+export type UsagePayload = {
+  conversationId: string;
+  agentId: string;
+};
+
 export type ErrorPayload = {
   conversationId?: string;
   message: string;
@@ -107,6 +112,12 @@ export function onMessagePart(
 ): Unsubscribe {
   return Events.On("conversation:message-part", (event) => {
     cb(event.data as MessagePartPayload);
+  });
+}
+
+export function onUsage(cb: (event: UsagePayload) => void): Unsubscribe {
+  return Events.On("conversation:usage", (event) => {
+    cb(event.data as UsagePayload);
   });
 }
 
