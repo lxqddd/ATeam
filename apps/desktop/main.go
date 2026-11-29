@@ -63,6 +63,7 @@ func main() {
 	conversationService := api.NewConversationService(conversationRepo, teamRepo)
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
+	backgroundsService := api.NewBackgroundService(settingsRepo, dirs.Backgrounds)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
@@ -135,6 +136,7 @@ func main() {
 		LogLevel:    slog.LevelWarn,
 		Services: []application.Service{
 			application.NewService(settings),
+			application.NewService(backgroundsService),
 			application.NewService(providerService),
 			application.NewService(agentService),
 			application.NewService(teamService),

@@ -27,7 +27,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-[var(--cd-radius-xl)] border border-line bg-raised p-5 shadow-[var(--cd-shadow-lg)]"
+        className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-[var(--cd-radius-xl)] border border-line bg-[var(--cd-modal-bg)] p-5 shadow-[var(--cd-shadow-lg)]"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">

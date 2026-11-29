@@ -2,8 +2,15 @@ package api
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/lxqddd/ATeam/internal/store"
+)
+
+const (
+	defaultBackgroundDim  = 0.35
+	defaultBackgroundBlur = 8
 )
 
 var validThemes = map[string]bool{
@@ -12,12 +19,14 @@ var validThemes = map[string]bool{
 }
 
 type Settings struct {
-	Theme          string `json:"theme"`
-	Locale         string `json:"locale"`
-	BackgroundPath string `json:"backgroundPath"`
-	LeadModelID    string `json:"leadModelId"`
-	DataDir        string `json:"dataDir"`
-	Version        string `json:"version"`
+	Theme          string  `json:"theme"`
+	Locale         string  `json:"locale"`
+	BackgroundPath string  `json:"backgroundPath"`
+	BackgroundDim  float64 `json:"backgroundDim"`
+	BackgroundBlur int     `json:"backgroundBlur"`
+	LeadModelID    string  `json:"leadModelId"`
+	DataDir        string  `json:"dataDir"`
+	Version        string  `json:"version"`
 }
 
 type SettingsService struct {
@@ -51,10 +60,28 @@ func (s *SettingsService) GetSettings() (Settings, error) {
 		Theme:          theme,
 		Locale:         locale,
 		BackgroundPath: values["backgroundPath"],
+		BackgroundDim:  parseBackgroundDim(values["backgroundDim"]),
+		BackgroundBlur: parseBackgroundBlur(values["backgroundBlur"]),
 		LeadModelID:    values["leadModelId"],
 		DataDir:        s.dataDir,
 		Version:        "0.1.0",
 	}, nil
+}
+
+func parseBackgroundDim(value string) float64 {
+	parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil || parsed < 0 || parsed > 0.8 {
+		return defaultBackgroundDim
+	}
+	return parsed
+}
+
+func parseBackgroundBlur(value string) int {
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || parsed < 0 || parsed > 30 {
+		return defaultBackgroundBlur
+	}
+	return parsed
 }
 
 func (s *SettingsService) SetTheme(pref string) error {

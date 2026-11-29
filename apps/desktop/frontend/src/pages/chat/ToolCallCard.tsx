@@ -29,7 +29,7 @@ export function ToolCallCard({ call, result }: ToolCallPair) {
   const failed = result?.isError;
 
   return (
-    <details className="group rounded-lg border border-line bg-[var(--cd-color-surface-sunken)] text-[12px]">
+    <details className="group rounded-lg border border-line bg-[var(--cd-chat-tool-detail-bg)] text-[12px]">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-2 text-ink-muted">
         <Wrench size={12} className="shrink-0" />
         <span className="font-medium text-ink">{name}</span>

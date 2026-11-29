@@ -13,6 +13,12 @@ export interface AgentInput {
     "enabled": boolean;
 }
 
+export interface BackgroundState {
+    "path": string;
+    "dim": number;
+    "blur": number;
+}
+
 export interface ConversationView {
     "id": string;
     "teamId": string;
@@ -84,6 +90,8 @@ export interface Settings {
     "theme": string;
     "locale": string;
     "backgroundPath": string;
+    "backgroundDim": number;
+    "backgroundBlur": number;
     "leadModelId": string;
     "dataDir": string;
     "version": string;

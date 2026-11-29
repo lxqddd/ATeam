@@ -105,6 +105,8 @@ function setLeadModel(modelID = "model-1") {
       theme: "light",
       locale: "zh-CN",
       backgroundPath: "",
+      backgroundDim: 0.35,
+      backgroundBlur: 8,
       leadModelId: modelID,
       dataDir: "/tmp/ateam",
       version: "0.1.0",

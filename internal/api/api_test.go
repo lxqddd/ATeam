@@ -60,4 +60,11 @@ func TestSetThemeValidation(t *testing.T) {
 	if settings.Locale != "zh-CN" {
 		t.Fatalf("unexpected locale: %s", settings.Locale)
 	}
+	if settings.BackgroundDim != defaultBackgroundDim ||
+		settings.BackgroundBlur != defaultBackgroundBlur {
+		t.Fatalf(
+			"unexpected background defaults: %v %v",
+			settings.BackgroundDim, settings.BackgroundBlur,
+		)
+	}
 }

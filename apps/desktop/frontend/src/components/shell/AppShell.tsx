@@ -54,7 +54,7 @@ export function AppShell() {
   const current = meta[path] ?? meta["/chat"];
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas-subtle text-ink">
+    <div className="app-shell flex h-dvh flex-col bg-canvas-subtle text-ink">
       <TitleBar title={current.title} />
       <div className="flex min-h-0 flex-1">
         <Rail />

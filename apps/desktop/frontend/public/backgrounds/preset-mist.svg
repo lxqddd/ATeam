@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" width="1600" height="1000">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#dfe9e6"/>
+      <stop offset="0.5" stop-color="#bfd4d3"/>
+      <stop offset="1" stop-color="#93b3b6"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="wave2" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#6f969b" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#6f969b" stop-opacity="0.05"/>
+    </linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="36"/></filter>
+  </defs>
+  <rect width="1600" height="1000" fill="url(#bg)"/>
+  <g filter="url(#soft)" opacity="0.9">
+    <ellipse cx="260" cy="220" rx="420" ry="260" fill="#f4f8f5" opacity="0.8"/>
+    <ellipse cx="1330" cy="330" rx="480" ry="300" fill="#a8c7c6" opacity="0.7"/>
+    <ellipse cx="900" cy="860" rx="700" ry="320" fill="#7fa4a8" opacity="0.55"/>
+  </g>
+  <path d="M0 620 C 260 540, 480 760, 760 650 S 1280 520, 1600 640 L1600 1000 0 1000Z" fill="url(#wave)" opacity="0.7"/>
+  <path d="M0 740 C 300 650, 540 860, 820 760 S 1320 640, 1600 760 L1600 1000 0 1000Z" fill="url(#wave2)" opacity="0.5"/>
+  <g stroke="#ffffff" stroke-opacity="0.3" fill="none" stroke-width="1.5">
+    <path d="M120 420 C 360 340, 540 520, 780 430 S 1260 320, 1500 430"/>
+    <path d="M80 480 C 340 400, 560 580, 800 490 S 1280 380, 1540 490"/>
+  </g>
+</svg>

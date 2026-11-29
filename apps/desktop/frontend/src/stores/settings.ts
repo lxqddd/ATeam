@@ -1,11 +1,16 @@
 import { create } from "zustand";
 import { isValidPref, type ThemePref } from "../lib/theme";
 import {
+  clearBackground,
   loadSettings,
+  pickBackground,
+  saveBackgroundStyle,
   saveLeadModel,
   saveTheme,
+  setBackgroundPreset,
   type AppSettings,
 } from "../lib/api";
+import { applyBackground } from "../lib/background";
 import { useThemeStore } from "./theme";
 
 type SettingsState = {
@@ -14,9 +19,18 @@ type SettingsState = {
   load: () => Promise<void>;
   setTheme: (pref: ThemePref) => Promise<void>;
   setLeadModel: (modelID: string) => Promise<void>;
+  chooseBackground: () => Promise<void>;
+  useBackgroundPreset: (path: string) => Promise<void>;
+  removeBackground: () => Promise<void>;
+  updateBackgroundStyle: (dim: number, blur: number) => Promise<void>;
+  saveBackgroundState: (background: {
+    path: string;
+    dim: number;
+    blur: number;
+  }) => void;
 };
 
-export const useSettingsStore = create<SettingsState>((set) => ({
+export const useSettingsStore = create<SettingsState>((set, get) => ({
   loaded: false,
   settings: null,
   load: async () => {
@@ -25,6 +39,11 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       if (isValidPref(settings.theme)) {
         useThemeStore.getState().setPref(settings.theme);
       }
+      applyBackground({
+        path: settings.backgroundPath ?? "",
+        dim: settings.backgroundDim ?? 0.35,
+        blur: settings.backgroundBlur ?? 8,
+      });
       set({ loaded: true, settings });
     } catch {
       // Browser preview has no Wails runtime; keep the localStorage theme.
@@ -47,6 +66,38 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     set((state) => ({
       settings: state.settings
         ? { ...state.settings, leadModelId: modelID }
+        : state.settings,
+    }));
+  },
+  chooseBackground: async () => {
+    const background = await pickBackground();
+    applyBackground(background);
+    get().saveBackgroundState(background);
+  },
+  useBackgroundPreset: async (path) => {
+    const background = await setBackgroundPreset(path);
+    applyBackground(background);
+    get().saveBackgroundState(background);
+  },
+  removeBackground: async () => {
+    const background = await clearBackground();
+    applyBackground(background);
+    get().saveBackgroundState(background);
+  },
+  updateBackgroundStyle: async (dim, blur) => {
+    const background = await saveBackgroundStyle(dim, blur);
+    applyBackground(background);
+    get().saveBackgroundState(background);
+  },
+  saveBackgroundState: (background) => {
+    set((state) => ({
+      settings: state.settings
+        ? {
+            ...state.settings,
+            backgroundPath: background.path,
+            backgroundDim: background.dim,
+            backgroundBlur: background.blur,
+          }
         : state.settings,
     }));
   },

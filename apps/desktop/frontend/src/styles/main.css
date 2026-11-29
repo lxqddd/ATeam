@@ -56,3 +56,41 @@
     outline-offset: 2px;
   }
 }
+
+html[data-chat-bg] {
+  background-color: #101214;
+}
+
+html[data-chat-bg] body {
+  background: transparent;
+}
+
+html[data-chat-bg]::before,
+html[data-chat-bg]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+html[data-chat-bg]::before {
+  background-image: var(--ateam-bg-image);
+  background-position: center;
+  background-size: cover;
+  filter: blur(var(--ateam-bg-blur, 8px));
+  transform: scale(1.06);
+}
+
+html[data-chat-bg]::after {
+  background: rgba(0, 0, 0, var(--ateam-bg-dim, 0.35));
+}
+
+html[data-chat-bg] #root {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-chat-bg] .app-shell {
+  background: transparent;
+}

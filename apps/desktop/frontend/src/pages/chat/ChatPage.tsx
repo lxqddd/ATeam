@@ -647,7 +647,7 @@ export function ChatPage() {
         {messages.map((message) =>
           message.role === "user" ? (
             <div key={message.id} className="flex flex-col items-end gap-1">
-              <div className="max-w-[70%] rounded-lg bg-[var(--cd-color-user-msg)] px-3 py-2 text-[13px] text-ink">
+              <div className="max-w-[70%] rounded-lg bg-[var(--cd-chat-user-bg)] px-3 py-2 text-[13px] text-ink">
                 <div className="whitespace-pre-wrap">{message.content}</div>
                 {message.status === "pending" && (
                   <div className="mt-1 text-[11px] text-ink-subtle">排队中</div>
@@ -702,7 +702,7 @@ export function ChatPage() {
                     <span className="animate-pulse">正在输入…</span>
                   )}
                 </div>
-                <div className="rounded-lg bg-sunken px-3 py-2 text-[13px] text-ink">
+                <div className="rounded-lg bg-[var(--cd-chat-tool-detail-bg)] px-3 py-2 text-[13px] text-ink">
                   <div className="whitespace-pre-wrap">
                     {message.content}
                     {message.status === "streaming" && (
@@ -785,7 +785,7 @@ export function ChatPage() {
               <div
                 role="listbox"
                 aria-label="成员补全"
-                className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-raised shadow-[var(--cd-shadow-md)]"
+                className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-[var(--cd-chat-popover-bg)] shadow-[var(--cd-shadow-md)]"
               >
                 {mentionMatches.map((member) => (
                   <button
@@ -832,7 +832,7 @@ export function ChatPage() {
               </div>
             )}
 
-            <div className="flex items-end gap-2 rounded-lg border border-line bg-raised p-2">
+            <div className="flex items-end gap-2 rounded-lg border border-line bg-[var(--cd-chat-input-bg)] p-2">
               <button
                 type="button"
                 aria-label="提及成员"
