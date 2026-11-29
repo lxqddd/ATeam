@@ -17,14 +17,34 @@ func TestSetThemeValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	svc := NewSettingsService(store.NewSettingsRepo(db), "test-data-dir")
+	svc := NewSettingsService(store.NewSettingsRepo(db), store.NewProviderRepo(db), "test-data-dir")
 	if err := svc.SetTheme("sunset"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.SetTheme("not-a-theme"); err == nil {
 		t.Fatal("expected invalid theme error")
 	}
-	if err := svc.SetLeadModel("model-1"); err != nil {
+
+	providers := store.NewProviderRepo(db)
+	provider, err := providers.CreateProvider(store.Provider{
+		Kind: "preset", PresetKey: "deepseek", ProviderKey: "deepseek",
+		Name: "DeepSeek", APIType: "openai-completions",
+		EnvVar: "DEEPSEEK_API_KEY", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := providers.UpsertModel(store.Model{
+		ProviderID: provider.ID, ModelKey: "deepseek-chat",
+		DisplayName: "DeepSeek Chat", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.SetLeadModel("missing"); err == nil {
+		t.Fatal("expected missing model error")
+	}
+	if err := svc.SetLeadModel(model.ID); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := svc.GetSettings()
@@ -34,7 +54,7 @@ func TestSetThemeValidation(t *testing.T) {
 	if settings.Theme != "sunset" {
 		t.Fatalf("unexpected theme: %s", settings.Theme)
 	}
-	if settings.LeadModelID != "model-1" {
+	if settings.LeadModelID != model.ID {
 		t.Fatalf("unexpected lead model: %s", settings.LeadModelID)
 	}
 	if settings.Locale != "zh-CN" {

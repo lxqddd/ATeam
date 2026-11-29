@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -23,17 +24,27 @@ vi.mock("../../lib/events", () => ({
 }));
 
 import { ChatPage } from "./ChatPage";
+import { useSettingsStore } from "../../stores/settings";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.getMessages.mockResolvedValue([]);
+  useSettingsStore.setState({ loaded: false, settings: null });
 });
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <ChatPage />
+    </MemoryRouter>,
+  );
+}
 
 describe("ChatPage", () => {
   it("sends the draft and clears the input", async () => {
     mocks.sendMessage.mockResolvedValue("user-id");
     const user = userEvent.setup();
-    render(<ChatPage />);
+    renderPage();
 
     const input = screen.getByPlaceholderText(/发消息/);
     await user.type(input, "hello");
@@ -55,8 +66,27 @@ describe("ChatPage", () => {
       },
     ]);
 
-    render(<ChatPage />);
+    renderPage();
 
     expect(await screen.findByText("from database")).toBeInTheDocument();
+  });
+
+  it("blocks the composer until a lead model is configured", () => {
+    useSettingsStore.setState({
+      loaded: true,
+      settings: {
+        theme: "light",
+        locale: "zh-CN",
+        backgroundPath: "",
+        leadModelId: "",
+        dataDir: "/tmp/ateam",
+        version: "0.1.0",
+      },
+    });
+
+    renderPage();
+
+    expect(screen.getByText(/先配置主 Agent 模型/)).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/发消息/)).not.toBeInTheDocument();
   });
 });

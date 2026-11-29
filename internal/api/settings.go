@@ -22,11 +22,16 @@ type Settings struct {
 
 type SettingsService struct {
 	repo    *store.SettingsRepo
+	models  *store.ProviderRepo
 	dataDir string
 }
 
-func NewSettingsService(repo *store.SettingsRepo, dataDir string) *SettingsService {
-	return &SettingsService{repo: repo, dataDir: dataDir}
+func NewSettingsService(
+	repo *store.SettingsRepo,
+	models *store.ProviderRepo,
+	dataDir string,
+) *SettingsService {
+	return &SettingsService{repo: repo, models: models, dataDir: dataDir}
 }
 
 func (s *SettingsService) GetSettings() (Settings, error) {
@@ -59,8 +64,23 @@ func (s *SettingsService) SetTheme(pref string) error {
 	return s.repo.Set("theme", pref)
 }
 
-// SetLeadModel stores the global lead model. M0 only persists the value;
-// M1 adds model existence and enabled checks once the models table is populated.
 func (s *SettingsService) SetLeadModel(modelID string) error {
+	if modelID == "" {
+		return s.repo.Set("leadModelId", "")
+	}
+	model, err := s.models.GetModel(modelID)
+	if err != nil {
+		return fmt.Errorf("lead model not found: %s", modelID)
+	}
+	if !model.Enabled {
+		return fmt.Errorf("lead model is disabled: %s", model.ModelKey)
+	}
+	provider, err := s.models.GetProvider(model.ProviderID)
+	if err != nil {
+		return fmt.Errorf("lead model provider not found")
+	}
+	if !provider.Enabled {
+		return fmt.Errorf("lead model provider is disabled: %s", provider.Name)
+	}
 	return s.repo.Set("leadModelId", modelID)
 }

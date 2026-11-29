@@ -60,7 +60,7 @@ func main() {
 	logger.Info("pi models config ready")
 	agentService := api.NewAgentService(store.NewAgentRepo(db), providerRepo)
 
-	settings := api.NewSettingsService(settingsRepo, dirs.Root)
+	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 

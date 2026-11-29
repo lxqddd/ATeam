@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Send, Square, Trash2 } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   DeleteMessage,
   GetMessages,
@@ -13,6 +14,7 @@ import {
   onMessageUpdated,
   type MessagePayload,
 } from "../../lib/events";
+import { useSettingsStore } from "../../stores/settings";
 
 function toPayload(message: Message): MessagePayload {
   return {
@@ -32,6 +34,9 @@ export function ChatPage() {
   const [draft, setDraft] = useState("");
   const [streamingID, setStreamingID] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const settings = useSettingsStore((s) => s.settings);
+  const settingsLoaded = useSettingsStore((s) => s.loaded);
+  const needsLeadModel = settingsLoaded && !settings?.leadModelId;
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +91,7 @@ export function ChatPage() {
 
   async function submit() {
     const text = draft.trim();
-    if (!text || streamingID) return;
+    if (!text || streamingID || needsLeadModel) return;
     setDraft("");
     setError("");
     try {
@@ -164,7 +169,15 @@ export function ChatPage() {
 
       <div className="border-t border-line-subtle p-3">
         {error && <div className="mb-2 text-[12px] text-danger">{error}</div>}
-        <div className="flex items-end gap-2 rounded-lg border border-line bg-raised p-2">
+        {needsLeadModel ? (
+          <div className="rounded-lg border border-[var(--cd-color-warning-border)] bg-[var(--cd-color-warning-soft)] px-3 py-2 text-[12px] text-[var(--cd-color-warning)]">
+            先配置主 Agent 模型才能开始会话。
+            <Link to="/settings" className="ml-1 underline">
+              去设置
+            </Link>
+          </div>
+        ) : (
+          <div className="flex items-end gap-2 rounded-lg border border-line bg-raised p-2">
           <textarea
             className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-subtle"
             placeholder="发消息，输入 @ 指定 Agent（M2 启用）"
@@ -198,6 +211,7 @@ export function ChatPage() {
             </button>
           )}
         </div>
+        )}
       </div>
     </div>
   );

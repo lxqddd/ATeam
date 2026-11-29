@@ -1,6 +1,11 @@
 import { create } from "zustand";
 import { isValidPref, type ThemePref } from "../lib/theme";
-import { loadSettings, saveTheme, type AppSettings } from "../lib/api";
+import {
+  loadSettings,
+  saveLeadModel,
+  saveTheme,
+  type AppSettings,
+} from "../lib/api";
 import { useThemeStore } from "./theme";
 
 type SettingsState = {
@@ -8,6 +13,7 @@ type SettingsState = {
   settings: AppSettings | null;
   load: () => Promise<void>;
   setTheme: (pref: ThemePref) => Promise<void>;
+  setLeadModel: (modelID: string) => Promise<void>;
 };
 
 export const useSettingsStore = create<SettingsState>((set) => ({
@@ -34,6 +40,14 @@ export const useSettingsStore = create<SettingsState>((set) => ({
     }
     set((state) => ({
       settings: state.settings ? { ...state.settings, theme: pref } : state.settings,
+    }));
+  },
+  setLeadModel: async (modelID) => {
+    await saveLeadModel(modelID);
+    set((state) => ({
+      settings: state.settings
+        ? { ...state.settings, leadModelId: modelID }
+        : state.settings,
     }));
   },
 }));

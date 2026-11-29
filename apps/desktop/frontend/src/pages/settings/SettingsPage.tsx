@@ -1,4 +1,5 @@
 import { ThemeSwitcher } from "../../components/ThemeSwitcher";
+import { LeadModelSetting } from "./LeadModelSetting";
 
 export function SettingsPage() {
   return (
@@ -20,8 +21,9 @@ export function SettingsPage() {
       <section className="mt-4 rounded-xl border border-line bg-surface p-4">
         <h2 className="text-sm font-medium">主 Agent</h2>
         <p className="mt-1 text-xs text-ink-muted">
-          主 Agent 模型将在 M1 配置。
+          主 Agent 负责路由与兜底；未配置模型时无法发送消息。
         </p>
+        <LeadModelSetting />
       </section>
 
       <section className="mt-4 rounded-xl border border-line bg-surface p-4">
