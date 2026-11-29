@@ -185,7 +185,8 @@ func TestSendMessageSetsConversationTitle(t *testing.T) {
 
 func TestSendMessagePersistsToolCalls(t *testing.T) {
 	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
-		events := make(chan json.RawMessage, 4)
+		events := make(chan json.RawMessage, 5)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"plan"}}`)
 		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{"path":"a.go"}}}}`)
 		events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"file body"}]},"isError":false}`)
 		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"done"}}`)
@@ -215,6 +216,7 @@ func TestSendMessagePersistsToolCalls(t *testing.T) {
 	}
 	contentJSON := messages[1].ContentJSON
 	for _, want := range []string{
+		`"type":"thinking"`, `"content":"plan"`,
 		`"type":"toolCall"`, `"id":"c1"`, `"name":"read"`,
 		`"path":"a.go"`, `"type":"toolResult"`, `"content":"file body"`,
 	} {

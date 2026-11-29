@@ -415,6 +415,55 @@ describe("ChatPage", () => {
     expect(screen.getByText("完成")).toBeInTheDocument();
   });
 
+  it("renders markdown, code copy and thinking", async () => {
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "m1",
+        conversationId: "c1",
+        role: "agent",
+        agentId: "a",
+        content: "**bold** answer\n\n```js\nconst x = 1;\n```",
+        contentJson: JSON.stringify([
+          { type: "thinking", content: "plan step" },
+          { type: "text", text: "**bold** answer" },
+        ]),
+        status: "done",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    renderPage();
+
+    const bold = await screen.findByText("bold");
+    expect(bold.tagName).toBe("STRONG");
+    expect(screen.getByText("思考过程")).toBeInTheDocument();
+    expect(screen.getByText("plan step")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "复制代码" }),
+    ).toBeInTheDocument();
+  });
+
+  it("collapses long messages until expanded", async () => {
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "m1",
+        conversationId: "c1",
+        role: "agent",
+        agentId: "a",
+        content: "长消息".repeat(1200),
+        status: "done",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+
+    const toggle = await screen.findByRole("button", { name: "展开全文" });
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "收起" })).toBeInTheDocument();
+  });
+
   it("keeps the composer disabled until a lead model is configured", () => {
     setLeadModel("");
 

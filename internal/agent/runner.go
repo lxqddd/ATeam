@@ -10,11 +10,12 @@ import (
 type StreamKind string
 
 const (
-	KindTextDelta  StreamKind = "text_delta"
-	KindToolCall   StreamKind = "tool_call"
-	KindToolResult StreamKind = "tool_result"
-	KindDone       StreamKind = "done"
-	KindError      StreamKind = "error"
+	KindTextDelta     StreamKind = "text_delta"
+	KindThinkingDelta StreamKind = "thinking_delta"
+	KindToolCall      StreamKind = "tool_call"
+	KindToolResult    StreamKind = "tool_result"
+	KindDone          StreamKind = "done"
+	KindError         StreamKind = "error"
 )
 
 type ToolCall struct {
@@ -123,6 +124,8 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		switch event.Type {
 		case "text_delta":
 			return &StreamEvent{Kind: KindTextDelta, Delta: event.Delta}, false, nil
+		case "thinking_delta":
+			return &StreamEvent{Kind: KindThinkingDelta, Delta: event.Delta}, false, nil
 		case "toolcall_end":
 			if event.Tool == nil || event.Tool.Name == "" {
 				return nil, false, nil

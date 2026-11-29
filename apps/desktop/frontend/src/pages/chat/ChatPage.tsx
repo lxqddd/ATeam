@@ -35,6 +35,12 @@ import {
 import { useSettingsStore } from "../../stores/settings";
 import { useUiStore } from "../../stores/ui";
 import { GettingStarted } from "./GettingStarted";
+import {
+  Collapsible,
+  CopyButton,
+  Markdown,
+  ThinkingBlock,
+} from "./Markdown";
 import { NewConversationDialog } from "./NewConversationDialog";
 import { TeamsDialog } from "./TeamsDialog";
 import { ToolCallCard } from "./ToolCallCard";
@@ -95,6 +101,20 @@ function toolPartsFromMessage(message: Message): MessagePart[] {
   }
 }
 
+function thinkingFromMessage(message: Message): string {
+  if (!message.contentJson) return "";
+  try {
+    const parsed = JSON.parse(message.contentJson) as MessagePart[];
+    if (!Array.isArray(parsed)) return "";
+    return parsed
+      .filter((part) => part.type === "thinking")
+      .map((part) => part.content ?? "")
+      .join("");
+  } catch {
+    return "";
+  }
+}
+
 function AgentAvatar({
   name,
   avatarPath,
@@ -142,6 +162,7 @@ export function ChatPage() {
   const [streamingIDs, setStreamingIDs] = useState<Set<string>>(new Set());
   const [routingIDs, setRoutingIDs] = useState<Set<string>>(new Set());
   const [liveParts, setLiveParts] = useState<Record<string, MessagePart[]>>({});
+  const [liveThinking, setLiveThinking] = useState<Record<string, string>>({});
   const [toolLogsOpen, setToolLogsOpen] = useState(false);
   const [pendingConfirmations, setPendingConfirmations] = useState<
     PendingConfirmation[]
@@ -248,6 +269,7 @@ export function ChatPage() {
       setStreamingIDs(new Set());
       setRoutingIDs(new Set());
       setLiveParts({});
+      setLiveThinking({});
       setPendingConfirmations([]);
       void load()
         .catch((cause) => {
@@ -285,7 +307,14 @@ export function ChatPage() {
       }
     });
 
-    const offDelta = onMessageDelta(({ messageId, delta }) => {
+    const offDelta = onMessageDelta(({ messageId, kind, delta }) => {
+      if (kind === "thinking") {
+        setLiveThinking((previous) => ({
+          ...previous,
+          [messageId]: (previous[messageId] ?? "") + delta,
+        }));
+        return;
+      }
       setMessages((previous) =>
         previous.map((message) =>
           message.id === messageId
@@ -313,6 +342,12 @@ export function ChatPage() {
           delete next[message.id];
           return next;
         });
+        setLiveThinking((previous) => {
+          if (!(message.id in previous)) return previous;
+          const next = { ...previous };
+          delete next[message.id];
+          return next;
+        });
       }
       if (message.role === "agent" && message.status !== "streaming") {
         void ConversationService.MarkConversationRead(conversationID, 0)
@@ -331,6 +366,12 @@ export function ChatPage() {
         return next;
       });
       setLiveParts((previous) => {
+        if (!(messageId in previous)) return previous;
+        const next = { ...previous };
+        delete next[messageId];
+        return next;
+      });
+      setLiveThinking((previous) => {
         if (!(messageId in previous)) return previous;
         const next = { ...previous };
         delete next[messageId];
@@ -648,7 +689,11 @@ export function ChatPage() {
           message.role === "user" ? (
             <div key={message.id} className="flex flex-col items-end gap-1">
               <div className="max-w-[70%] rounded-lg bg-[var(--cd-chat-user-bg)] px-3 py-2 text-[13px] text-ink">
-                <div className="whitespace-pre-wrap">{message.content}</div>
+                <Collapsible content={message.content}>
+                  <div className="whitespace-pre-wrap break-words">
+                    {message.content}
+                  </div>
+                </Collapsible>
                 {message.status === "pending" && (
                   <div className="mt-1 text-[11px] text-ink-subtle">排队中</div>
                 )}
@@ -676,15 +721,18 @@ export function ChatPage() {
                 </div>
               )}
               {message.status !== "streaming" && (
-                <button
-                  type="button"
-                  aria-label="删除消息"
-                  className="flex items-center gap-1 text-[11px] text-ink-subtle hover:text-danger"
-                  onClick={() => void remove(message.id)}
-                >
-                  <Trash2 size={12} />
-                  删除
-                </button>
+                <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+                  <CopyButton text={message.content} />
+                  <button
+                    type="button"
+                    aria-label="删除消息"
+                    className="flex items-center gap-1 hover:text-danger"
+                    onClick={() => void remove(message.id)}
+                  >
+                    <Trash2 size={12} />
+                    删除
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -703,12 +751,16 @@ export function ChatPage() {
                   )}
                 </div>
                 <div className="rounded-lg bg-[var(--cd-chat-tool-detail-bg)] px-3 py-2 text-[13px] text-ink">
-                  <div className="whitespace-pre-wrap">
-                    {message.content}
-                    {message.status === "streaming" && (
-                      <span className="ml-0.5 inline-block animate-pulse">▍</span>
-                    )}
-                  </div>
+                  <ThinkingBlock
+                    content={thinkingFromMessage(message)}
+                    live={liveThinking[message.id]}
+                  />
+                  <Collapsible content={message.content}>
+                    <Markdown content={message.content} />
+                  </Collapsible>
+                  {message.status === "streaming" && (
+                    <span className="ml-0.5 inline-block animate-pulse">▍</span>
+                  )}
                   {message.error && (
                     <div className="mt-1 text-[11px] text-danger">
                       {message.error}
@@ -741,6 +793,7 @@ export function ChatPage() {
                         重试
                       </button>
                     )}
+                  <CopyButton text={message.content} />
                   {message.status !== "streaming" && (
                     <button
                       type="button"

@@ -528,6 +528,7 @@ func (s *ChatService) runReply(
 	defer closeFn()
 
 	var content strings.Builder
+	var thinking strings.Builder
 	var toolCalls []agent.ToolCall
 	var toolResults []agent.ToolResult
 	runErr := runner.Run(ctx, prompt, func(event agent.StreamEvent) {
@@ -536,6 +537,11 @@ func (s *ChatService) runReply(
 			content.WriteString(event.Delta)
 			s.emitFn("conversation:message-delta", Delta{
 				MessageID: reply.ID, Kind: "text", Delta: event.Delta,
+			})
+		case agent.KindThinkingDelta:
+			thinking.WriteString(event.Delta)
+			s.emitFn("conversation:message-delta", Delta{
+				MessageID: reply.ID, Kind: "thinking", Delta: event.Delta,
 			})
 		case agent.KindToolCall:
 			if event.ToolCall == nil {
@@ -577,7 +583,9 @@ func (s *ChatService) runReply(
 	}
 	_ = s.messages.UpdateParts(
 		reply.ID, content.String(),
-		contentPartsJSON(content.String(), toolCalls, toolResults),
+		contentPartsJSON(
+			content.String(), thinking.String(), toolCalls, toolResults,
+		),
 		status, errText,
 	)
 	if s.recordToolLogs != nil && (len(toolCalls) > 0 || len(toolResults) > 0) {
@@ -924,11 +932,16 @@ type messagePart struct {
 }
 
 func contentPartsJSON(
-	text string,
+	text, thinking string,
 	calls []agent.ToolCall,
 	results []agent.ToolResult,
 ) string {
-	parts := make([]messagePart, 0, len(calls)+len(results)+1)
+	parts := make([]messagePart, 0, len(calls)+len(results)+2)
+	if thinking != "" {
+		parts = append(parts, messagePart{
+			Type: "thinking", Content: truncateText(thinking, 16000),
+		})
+	}
 	if text != "" {
 		parts = append(parts, messagePart{Type: "text", Text: text})
 	}

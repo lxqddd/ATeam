@@ -59,6 +59,27 @@ func TestRunnerEmitsToolCalls(t *testing.T) {
 	}
 }
 
+func TestRunnerEmitsThinkingDeltas(t *testing.T) {
+	events := make(chan json.RawMessage, 2)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"plan"}}`)
+	events <- json.RawMessage(`{"type":"agent_settled"}`)
+	close(events)
+
+	runner := NewRunner(&fakeClient{events: events})
+	var thinking []string
+	err := runner.Run(context.Background(), "hi", func(event StreamEvent) {
+		if event.Kind == KindThinkingDelta {
+			thinking = append(thinking, event.Delta)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(thinking) != 1 || thinking[0] != "plan" {
+		t.Fatalf("unexpected thinking: %#v", thinking)
+	}
+}
+
 func TestRunnerEmitsToolResults(t *testing.T) {
 	events := make(chan json.RawMessage, 3)
 	events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"file body"}],"details":{"lines":4}},"isError":false}`)
