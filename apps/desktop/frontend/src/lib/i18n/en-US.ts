@@ -212,6 +212,8 @@ export const enUS: Dictionary = {
   "chat.loading": "Loading…",
   "chat.defaultTitle": "Default conversation",
   "chat.teamTitle": "Team conversation",
+  "chat.workspace": "Workspace",
+  "chat.workspaceDefault": "Using the app data directory",
   "chat.unknownMember": "Disabled member",
   "chat.members": "{{count}} members",
   "chat.membersHint": "{{count}} members · routed by the lead or @mentioned",

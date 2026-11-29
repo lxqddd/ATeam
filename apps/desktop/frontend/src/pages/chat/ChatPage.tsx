@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   AtSign,
+  FolderOpen,
   Gauge,
   RotateCcw,
   Send,
@@ -156,6 +157,7 @@ export function ChatPage() {
 
   const [defaultConversationID, setDefaultConversationID] = useState("");
   const [title, setTitle] = useState("");
+  const [workspacePath, setWorkspacePath] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [draft, setDraft] = useState("");
@@ -247,6 +249,7 @@ export function ChatPage() {
       );
       if (conversation) {
         setTitle(conversation.title ?? "");
+        setWorkspacePath(conversation.workspacePath ?? "");
         setCanMarkRead(conversation.teamId !== "__local__");
         const [team, agents] = await Promise.all([
           TeamService.GetTeam(conversation.teamId).catch(() => null),
@@ -276,6 +279,7 @@ export function ChatPage() {
       setLoading(true);
       setError("");
       setTitle("");
+      setWorkspacePath(null);
       setMessages([]);
       setMembers([]);
       setStreamingIDs(new Set());
@@ -658,20 +662,38 @@ export function ChatPage() {
   return (
     <div className="flex h-full flex-col">
       <header className="flex items-center justify-between border-b border-line-subtle px-6 py-3">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h1 className="truncate text-[15px] font-semibold text-ink">
             {title ||
               (members.length > 0
                 ? t("chat.teamTitle")
                 : t("chat.defaultTitle"))}
           </h1>
-          <p className="mt-0.5 text-[11px] text-ink-subtle">
-            {members.length > 0
-              ? t("chat.membersHint", { count: members.length })
-              : t("chat.leadOnly")}
-          </p>
+          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-subtle">
+            <span className="shrink-0">
+              {members.length > 0
+                ? t("chat.membersHint", { count: members.length })
+                : t("chat.leadOnly")}
+            </span>
+            {workspacePath !== null && (
+              <span
+                className="inline-flex min-w-0 items-center gap-1"
+                title={workspacePath || t("chat.workspaceDefault")}
+                aria-label={`${t("chat.workspace")}: ${workspacePath || t("chat.workspaceDefault")}`}
+              >
+                <FolderOpen size={11} className="shrink-0" />
+                <span
+                  className={
+                    workspacePath ? "truncate font-mono" : "truncate"
+                  }
+                >
+                  {workspacePath || t("chat.workspaceDefault")}
+                </span>
+              </span>
+            )}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           {members.length > 0 && (
             <div className="flex items-center -space-x-1.5">
               {members.slice(0, 6).map((member) => (

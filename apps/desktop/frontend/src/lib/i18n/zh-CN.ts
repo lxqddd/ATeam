@@ -212,6 +212,8 @@ export const zhCN: Dictionary = {
   "chat.loading": "加载中…",
   "chat.defaultTitle": "默认会话",
   "chat.teamTitle": "团队会话",
+  "chat.workspace": "工作目录",
+  "chat.workspaceDefault": "使用应用数据目录",
   "chat.unknownMember": "已停用成员",
   "chat.members": "{{count}} 位成员",
   "chat.membersHint": "{{count}} 位成员 · 由主 Agent 分配或 @ 指定",

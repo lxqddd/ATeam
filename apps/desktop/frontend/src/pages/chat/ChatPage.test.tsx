@@ -186,6 +186,27 @@ describe("ChatPage", () => {
     expect(screen.getByText(/1 位成员/)).toBeInTheDocument();
   });
 
+  it("shows the selected workspace in the header", async () => {
+    mocks.getConversation.mockResolvedValue({
+      ...conversation,
+      workspacePath: "/Users/dev/ateam-demo",
+    });
+
+    renderPage();
+
+    expect(
+      await screen.findByText("/Users/dev/ateam-demo"),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the app data directory fallback without a workspace", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByText("使用应用数据目录"),
+    ).toBeInTheDocument();
+  });
+
   it("sends the draft with a selected mention", async () => {
     const user = userEvent.setup();
     renderPage();
