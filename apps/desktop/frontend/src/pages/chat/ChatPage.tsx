@@ -174,6 +174,7 @@ export function ChatPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [canMarkRead, setCanMarkRead] = useState(false);
   const [streamingIDs, setStreamingIDs] = useState<Set<string>>(new Set());
   const [routingIDs, setRoutingIDs] = useState<Set<string>>(new Set());
   const [liveParts, setLiveParts] = useState<Record<string, MessagePart[]>>({});
@@ -255,6 +256,7 @@ export function ChatPage() {
       );
       if (conversation) {
         setTitle(conversation.title ?? "");
+        setCanMarkRead(conversation.teamId !== "__local__");
         const [team, agents] = await Promise.all([
           TeamService.GetTeam(conversation.teamId).catch(() => null),
           AgentService.ListAgents().catch(() => [] as Agent[]),
@@ -270,9 +272,11 @@ export function ChatPage() {
             avatarPath: agent.avatarPath,
           }));
         setMembers(memberRows);
-        void ConversationService.MarkConversationRead(conversationID, 0)
-          .then(() => refreshSidebar())
-          .catch(() => {});
+        if (conversation.teamId !== "__local__") {
+          void ConversationService.MarkConversationRead(conversationID, 0)
+            .then(() => refreshSidebar())
+            .catch(() => {});
+        }
       }
     }
 
@@ -288,6 +292,7 @@ export function ChatPage() {
       setLiveParts({});
       setLiveThinking({});
       setPendingConfirmations([]);
+      setCanMarkRead(false);
       void load()
         .catch((cause) => {
           if (!cancelled) setError(errorText(cause));
@@ -317,7 +322,7 @@ export function ChatPage() {
       if (message.role === "agent" && message.status === "streaming") {
         setStreamingIDs((previous) => new Set(previous).add(message.id));
       }
-      if (message.role === "agent") {
+      if (message.role === "agent" && canMarkRead) {
         void ConversationService.MarkConversationRead(conversationID, 0)
           .then(() => refreshSidebar())
           .catch(() => {});
@@ -366,7 +371,7 @@ export function ChatPage() {
           return next;
         });
       }
-      if (message.role === "agent" && message.status !== "streaming") {
+      if (message.role === "agent" && message.status !== "streaming" && canMarkRead) {
         void ConversationService.MarkConversationRead(conversationID, 0)
           .then(() => refreshSidebar())
           .catch(() => {});
@@ -466,7 +471,7 @@ export function ChatPage() {
     };
     // agentName only changes with members, which is captured per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationID, memberByID, refreshSidebar]);
+  }, [conversationID, memberByID, refreshSidebar, canMarkRead]);
 
   useEffect(() => {
     const list = listRef.current;

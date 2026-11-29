@@ -32,6 +32,38 @@ func main() {
 	defer closeLog()
 	logger.Info("starting ATeam", "dataDir", dirs.Root)
 
+	var wailsApp *application.App
+	wailsApp = application.New(application.Options{
+		Name:        "ATeam",
+		Description: "Local-first multi-agent collaboration workspace",
+		Logger:      logger,
+		LogLevel:    slog.LevelWarn,
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.lxqddd.ateam",
+			ExitCode: 0,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if wailsApp == nil {
+					return
+				}
+				application.InvokeAsync(func() {
+					if window := wailsApp.Window.Current(); window != nil {
+						window.Show()
+						window.Focus()
+						return
+					}
+					wailsApp.Show()
+				})
+			},
+		},
+		Assets: application.AssetOptions{
+			Handler:        application.AssetFileServerFS(assets),
+			DisableLogging: true,
+		},
+		Mac: application.MacOptions{
+			ApplicationShouldTerminateAfterLastWindowClosed: true,
+		},
+	})
+
 	db, err := store.Open(dirs.DB)
 	if err != nil {
 		log.Fatal(err)
@@ -159,37 +191,26 @@ func main() {
 		},
 	})
 
-	wailsApp := application.New(application.Options{
-		Name:        "ATeam",
-		Description: "Local-first multi-agent collaboration workspace",
-		Logger:      logger,
-		LogLevel:    slog.LevelWarn,
-		Services: []application.Service{
-			application.NewService(settings),
-			application.NewService(backgroundsService),
-			application.NewService(dataService),
-			application.NewService(providerService),
-			application.NewService(agentService),
-			application.NewService(teamService),
-			application.NewService(conversationService),
-			application.NewService(chat),
-			application.NewService(toolService),
-			application.NewService(usageService),
-			application.NewServiceWithOptions(avatars, application.ServiceOptions{
-				Route: "/media/avatars",
-			}),
-			application.NewServiceWithOptions(backgrounds, application.ServiceOptions{
-				Route: "/media/backgrounds",
-			}),
-		},
-		Assets: application.AssetOptions{
-			Handler:        application.AssetFileServerFS(assets),
-			DisableLogging: true,
-		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
-	})
+	for _, service := range []application.Service{
+		application.NewService(settings),
+		application.NewService(backgroundsService),
+		application.NewService(dataService),
+		application.NewService(providerService),
+		application.NewService(agentService),
+		application.NewService(teamService),
+		application.NewService(conversationService),
+		application.NewService(chat),
+		application.NewService(toolService),
+		application.NewService(usageService),
+		application.NewServiceWithOptions(avatars, application.ServiceOptions{
+			Route: "/media/avatars",
+		}),
+		application.NewServiceWithOptions(backgrounds, application.ServiceOptions{
+			Route: "/media/backgrounds",
+		}),
+	} {
+		wailsApp.RegisterService(service)
+	}
 
 	wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "ATeam",
