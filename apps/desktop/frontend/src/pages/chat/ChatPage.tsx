@@ -7,6 +7,7 @@ import {
   ShieldAlert,
   Square,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice";
@@ -23,9 +24,11 @@ import {
   onMessageCreated,
   onMessageDelta,
   onMessageDeleted,
+  onMessagePart,
   onMessageUpdated,
   onRouting,
   onToolConfirmation,
+  type MessagePart,
   type MessagePayload,
   type ToolConfirmationPayload,
 } from "../../lib/events";
@@ -34,6 +37,9 @@ import { useUiStore } from "../../stores/ui";
 import { GettingStarted } from "./GettingStarted";
 import { NewConversationDialog } from "./NewConversationDialog";
 import { TeamsDialog } from "./TeamsDialog";
+import { ToolCallCard } from "./ToolCallCard";
+import { mergeToolParts, pairToolParts } from "./toolParts";
+import { ToolLogsDialog } from "./ToolLogsDialog";
 
 const LEAD_AGENT_ID = "__lead__";
 const FALLBACK_CONVERSATION_ID = "__default__";
@@ -74,6 +80,19 @@ function upsert(previous: Message[], incoming: Message): Message[] {
     route: incoming.route ?? previous[index].route,
   };
   return next;
+}
+
+function toolPartsFromMessage(message: Message): MessagePart[] {
+  if (!message.contentJson) return [];
+  try {
+    const parsed = JSON.parse(message.contentJson) as MessagePart[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (part) => part.type === "toolCall" || part.type === "toolResult",
+    );
+  } catch {
+    return [];
+  }
 }
 
 function AgentAvatar({
@@ -122,6 +141,8 @@ export function ChatPage() {
   const [error, setError] = useState("");
   const [streamingIDs, setStreamingIDs] = useState<Set<string>>(new Set());
   const [routingIDs, setRoutingIDs] = useState<Set<string>>(new Set());
+  const [liveParts, setLiveParts] = useState<Record<string, MessagePart[]>>({});
+  const [toolLogsOpen, setToolLogsOpen] = useState(false);
   const [pendingConfirmations, setPendingConfirmations] = useState<
     PendingConfirmation[]
   >([]);
@@ -226,6 +247,7 @@ export function ChatPage() {
       setMembers([]);
       setStreamingIDs(new Set());
       setRoutingIDs(new Set());
+      setLiveParts({});
       setPendingConfirmations([]);
       void load()
         .catch((cause) => {
@@ -284,6 +306,14 @@ export function ChatPage() {
         else next.delete(message.id);
         return next;
       });
+      if (message.status !== "streaming") {
+        setLiveParts((previous) => {
+          if (!(message.id in previous)) return previous;
+          const next = { ...previous };
+          delete next[message.id];
+          return next;
+        });
+      }
       if (message.role === "agent" && message.status !== "streaming") {
         void ConversationService.MarkConversationRead(conversationID, 0)
           .then(() => refreshSidebar())
@@ -300,6 +330,19 @@ export function ChatPage() {
         next.delete(messageId);
         return next;
       });
+      setLiveParts((previous) => {
+        if (!(messageId in previous)) return previous;
+        const next = { ...previous };
+        delete next[messageId];
+        return next;
+      });
+    });
+
+    const offPart = onMessagePart(({ messageId, part }) => {
+      setLiveParts((previous) => ({
+        ...previous,
+        [messageId]: [...(previous[messageId] ?? []), part],
+      }));
     });
 
     const offRouting = onRouting((event) => {
@@ -352,6 +395,7 @@ export function ChatPage() {
       offDelta();
       offUpdated();
       offDeleted();
+      offPart();
       offRouting();
       offConfirmation();
       offError();
@@ -522,6 +566,26 @@ export function ChatPage() {
     );
   }
 
+  function toolCards(message: Message) {
+    const parts = mergeToolParts(
+      toolPartsFromMessage(message),
+      liveParts[message.id] ?? [],
+    );
+    const pairs = pairToolParts(parts);
+    if (pairs.length === 0) return null;
+    return (
+      <div className="mt-2 space-y-1">
+        {pairs.map((pair, index) => (
+          <ToolCallCard
+            key={`${pair.call?.id ?? pair.result?.id ?? index}`}
+            call={pair.call}
+            result={pair.result}
+          />
+        ))}
+      </div>
+    );
+  }
+
   const lastUserMessageID = [...messages]
     .reverse()
     .find((message) => message.role === "user")?.id;
@@ -540,19 +604,29 @@ export function ChatPage() {
               : "主 Agent 负责路由与兜底"}
           </p>
         </div>
-        {members.length > 0 && (
-          <div className="flex items-center -space-x-1.5">
-            {members.slice(0, 6).map((member) => (
-              <span key={member.id} title={member.name}>
-                <AgentAvatar
-                  name={member.name}
-                  avatarPath={member.avatarPath}
-                  size={24}
-                />
-              </span>
-            ))}
-          </div>
-        )}
+        <div className="flex items-center gap-2">
+          {members.length > 0 && (
+            <div className="flex items-center -space-x-1.5">
+              {members.slice(0, 6).map((member) => (
+                <span key={member.id} title={member.name}>
+                  <AgentAvatar
+                    name={member.name}
+                    avatarPath={member.avatarPath}
+                    size={24}
+                  />
+                </span>
+              ))}
+            </div>
+          )}
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+            onClick={() => setToolLogsOpen(true)}
+          >
+            <Wrench size={12} />
+            工具日志
+          </button>
+        </div>
       </header>
 
       <div
@@ -640,6 +714,7 @@ export function ChatPage() {
                       {message.error}
                     </div>
                   )}
+                  {toolCards(message)}
                 </div>
                 <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-subtle">
                   {message.status === "streaming" && (
@@ -860,6 +935,12 @@ export function ChatPage() {
           </div>
         </div>
       )}
+      <ToolLogsDialog
+        open={toolLogsOpen}
+        conversationID={conversationID}
+        agentName={agentName}
+        onClose={() => setToolLogsOpen(false)}
+      />
       <TeamsDialog
         open={setupDialog === "teams"}
         onClose={closeSetupDialog}

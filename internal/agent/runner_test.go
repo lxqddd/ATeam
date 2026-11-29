@@ -59,6 +59,28 @@ func TestRunnerEmitsToolCalls(t *testing.T) {
 	}
 }
 
+func TestRunnerEmitsToolResults(t *testing.T) {
+	events := make(chan json.RawMessage, 3)
+	events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"file body"}],"details":{"lines":4}},"isError":false}`)
+	events <- json.RawMessage(`{"type":"agent_settled"}`)
+	close(events)
+
+	runner := NewRunner(&fakeClient{events: events})
+	var results []ToolResult
+	err := runner.Run(context.Background(), "hi", func(event StreamEvent) {
+		if event.Kind == KindToolResult && event.ToolResult != nil {
+			results = append(results, *event.ToolResult)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 || results[0].Name != "read" ||
+		results[0].Content != "file body" || results[0].IsError {
+		t.Fatalf("unexpected tool results: %#v", results)
+	}
+}
+
 func TestRunnerPropagatesPromptError(t *testing.T) {
 	runner := NewRunner(&failingClient{})
 	var kinds []StreamKind

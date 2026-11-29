@@ -33,6 +33,7 @@ type ChatOptions struct {
 	Advance           func(conversationID, agentID string, seq int64) error
 	ToolsConfirmed    func(conversationID, agentID string) (bool, error)
 	SetToolsConfirmed func(conversationID, agentID string) error
+	RecordToolLogs    func(logs []store.ToolLog) error
 }
 
 type ChatService struct {
@@ -49,6 +50,7 @@ type ChatService struct {
 	advance           func(conversationID, agentID string, seq int64) error
 	toolsConfirmed    func(conversationID, agentID string) (bool, error)
 	setToolsConfirmed func(conversationID, agentID string) error
+	recordToolLogs    func(logs []store.ToolLog) error
 	emitFn            func(name string, data any)
 
 	mu            sync.Mutex
@@ -92,6 +94,7 @@ func NewChatService(opts ChatOptions) *ChatService {
 		advance:           opts.Advance,
 		toolsConfirmed:    opts.ToolsConfirmed,
 		setToolsConfirmed: opts.SetToolsConfirmed,
+		recordToolLogs:    opts.RecordToolLogs,
 		emitFn:            emitEvent,
 		active:            map[string]context.CancelFunc{},
 		rounds:            map[string]*roundState{},
@@ -526,6 +529,7 @@ func (s *ChatService) runReply(
 
 	var content strings.Builder
 	var toolCalls []agent.ToolCall
+	var toolResults []agent.ToolResult
 	runErr := runner.Run(ctx, prompt, func(event agent.StreamEvent) {
 		switch event.Kind {
 		case agent.KindTextDelta:
@@ -545,8 +549,18 @@ func (s *ChatService) runReply(
 			s.emitFn("conversation:message-part", MessagePartEvent{
 				MessageID: reply.ID,
 				Part: messagePart{
-					Type: "toolCall", Name: event.ToolCall.Name, Arguments: args,
+					Type: "toolCall", ID: event.ToolCall.ID,
+					Name: event.ToolCall.Name, Arguments: args,
 				},
+			})
+		case agent.KindToolResult:
+			if event.ToolResult == nil {
+				return
+			}
+			toolResults = append(toolResults, *event.ToolResult)
+			s.emitFn("conversation:message-part", MessagePartEvent{
+				MessageID: reply.ID,
+				Part:      toolResultPart(*event.ToolResult),
 			})
 		}
 	})
@@ -562,9 +576,15 @@ func (s *ChatService) runReply(
 		}
 	}
 	_ = s.messages.UpdateParts(
-		reply.ID, content.String(), contentPartsJSON(content.String(), toolCalls),
+		reply.ID, content.String(),
+		contentPartsJSON(content.String(), toolCalls, toolResults),
 		status, errText,
 	)
+	if s.recordToolLogs != nil && (len(toolCalls) > 0 || len(toolResults) > 0) {
+		_ = s.recordToolLogs(buildToolLogs(
+			round.conversationID, agentID, reply.ID, toolCalls, toolResults,
+		))
+	}
 	if runErr == nil {
 		success = true
 		if s.advance != nil && maxSeq > 0 {
@@ -895,30 +915,106 @@ func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error 
 
 type messagePart struct {
 	Type      string          `json:"type"`
+	ID        string          `json:"id,omitempty"`
 	Text      string          `json:"text,omitempty"`
 	Name      string          `json:"name,omitempty"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
+	Content   string          `json:"content,omitempty"`
+	IsError   bool            `json:"isError,omitempty"`
 }
 
-func contentPartsJSON(text string, calls []agent.ToolCall) string {
-	parts := make([]messagePart, 0, len(calls)+1)
+func contentPartsJSON(
+	text string,
+	calls []agent.ToolCall,
+	results []agent.ToolResult,
+) string {
+	parts := make([]messagePart, 0, len(calls)+len(results)+1)
 	if text != "" {
 		parts = append(parts, messagePart{Type: "text", Text: text})
 	}
+	remaining := append([]agent.ToolResult(nil), results...)
 	for _, call := range calls {
 		args := json.RawMessage(call.Arguments)
 		if len(args) == 0 || !json.Valid(args) {
 			args = json.RawMessage(`{}`)
 		}
 		parts = append(parts, messagePart{
-			Type: "toolCall", Name: call.Name, Arguments: args,
+			Type: "toolCall", ID: call.ID, Name: call.Name, Arguments: args,
 		})
+		for index, result := range remaining {
+			if result.CallID != "" && result.CallID == call.ID {
+				parts = append(parts, toolResultPart(result))
+				remaining = append(remaining[:index], remaining[index+1:]...)
+				break
+			}
+		}
+	}
+	for _, result := range remaining {
+		parts = append(parts, toolResultPart(result))
 	}
 	encoded, err := json.Marshal(parts)
 	if err != nil {
 		return "[]"
 	}
 	return string(encoded)
+}
+
+func toolResultPart(result agent.ToolResult) messagePart {
+	return messagePart{
+		Type:    "toolResult",
+		ID:      result.CallID,
+		Name:    result.Name,
+		Content: truncateText(result.Content, 8000),
+		IsError: result.IsError,
+	}
+}
+
+func truncateText(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
+}
+
+func buildToolLogs(
+	conversationID, agentID, messageID string,
+	calls []agent.ToolCall,
+	results []agent.ToolResult,
+) []store.ToolLog {
+	logs := make([]store.ToolLog, 0, len(calls)+len(results))
+	remaining := append([]agent.ToolResult(nil), results...)
+	for _, call := range calls {
+		log := store.ToolLog{
+			ConversationID: conversationID,
+			AgentID:        agentID,
+			MessageID:      messageID,
+			ToolCallID:     call.ID,
+			ToolName:       call.Name,
+			Arguments:      truncateText(call.Arguments, 8000),
+		}
+		for index, result := range remaining {
+			if result.CallID != "" && result.CallID == call.ID {
+				log.Result = truncateText(result.Content, 8000)
+				log.IsError = result.IsError
+				remaining = append(remaining[:index], remaining[index+1:]...)
+				break
+			}
+		}
+		logs = append(logs, log)
+	}
+	for _, result := range remaining {
+		logs = append(logs, store.ToolLog{
+			ConversationID: conversationID,
+			AgentID:        agentID,
+			MessageID:      messageID,
+			ToolCallID:     result.CallID,
+			ToolName:       result.Name,
+			Result:         truncateText(result.Content, 8000),
+			IsError:        result.IsError,
+		})
+	}
+	return logs
 }
 
 func (s *ChatService) StopMessage(messageID string) error {

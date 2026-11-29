@@ -56,3 +56,17 @@ export interface Team {
     "createdAt": string;
     "updatedAt": string;
 }
+
+export interface ToolLog {
+    "id": string;
+    "conversationId": string;
+    "agentId": string;
+    "messageId": string;
+    "toolCallId": string;
+    "toolName": string;
+    "arguments": string;
+    "result": string;
+    "isError": boolean;
+    "createdAt": string;
+    "updatedAt": string;
+}

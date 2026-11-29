@@ -4,15 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 type StreamKind string
 
 const (
-	KindTextDelta StreamKind = "text_delta"
-	KindToolCall  StreamKind = "tool_call"
-	KindDone      StreamKind = "done"
-	KindError     StreamKind = "error"
+	KindTextDelta  StreamKind = "text_delta"
+	KindToolCall   StreamKind = "tool_call"
+	KindToolResult StreamKind = "tool_result"
+	KindDone       StreamKind = "done"
+	KindError      StreamKind = "error"
 )
 
 type ToolCall struct {
@@ -21,11 +23,19 @@ type ToolCall struct {
 	Arguments string
 }
 
+type ToolResult struct {
+	CallID  string
+	Name    string
+	Content string
+	IsError bool
+}
+
 type StreamEvent struct {
-	Kind     StreamKind
-	Delta    string
-	ToolCall *ToolCall
-	Err      error
+	Kind       StreamKind
+	Delta      string
+	ToolCall   *ToolCall
+	ToolResult *ToolResult
+	Err        error
 }
 
 type Client interface {
@@ -75,7 +85,11 @@ func (r *Runner) Run(ctx context.Context, prompt string, emit func(StreamEvent))
 
 func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 	var envelope struct {
-		Type                  string `json:"type"`
+		Type                  string          `json:"type"`
+		ToolCallID            string          `json:"toolCallId"`
+		ToolName              string          `json:"toolName"`
+		Result                json.RawMessage `json:"result"`
+		IsError               bool            `json:"isError"`
 		AssistantMessageEvent *struct {
 			Type  string `json:"type"`
 			Delta string `json:"delta"`
@@ -94,6 +108,13 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		return nil, true, nil
 	case "agent_end":
 		return nil, false, nil
+	case "tool_execution_end":
+		return &StreamEvent{Kind: KindToolResult, ToolResult: &ToolResult{
+			CallID:  envelope.ToolCallID,
+			Name:    envelope.ToolName,
+			Content: toolResultText(envelope.Result),
+			IsError: envelope.IsError,
+		}}, false, nil
 	case "message_update":
 		event := envelope.AssistantMessageEvent
 		if event == nil {
@@ -114,4 +135,36 @@ func normalize(raw json.RawMessage) (*StreamEvent, bool, error) {
 		}
 	}
 	return nil, false, nil
+}
+
+func toolResultText(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var payload struct {
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Details json.RawMessage `json:"details"`
+	}
+	if err := json.Unmarshal(raw, &payload); err == nil {
+		texts := make([]string, 0, len(payload.Content))
+		for _, content := range payload.Content {
+			if content.Type == "text" && content.Text != "" {
+				texts = append(texts, content.Text)
+			}
+		}
+		if len(texts) > 0 {
+			return strings.Join(texts, "\n")
+		}
+		if len(payload.Details) > 0 && string(payload.Details) != "null" {
+			return string(payload.Details)
+		}
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		return text
+	}
+	return string(raw)
 }

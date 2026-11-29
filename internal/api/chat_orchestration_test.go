@@ -19,6 +19,7 @@ type chatTestEnv struct {
 	messages  *store.MessageRepo
 	advances  map[string]int64
 	confirmed map[string]bool
+	toolLogs  []store.ToolLog
 	mu        sync.Mutex
 }
 
@@ -88,6 +89,12 @@ func newChatTestEnv(
 		SetToolsConfirmed: func(_ string, agentID string) error {
 			env.mu.Lock()
 			env.confirmed[agentID] = true
+			env.mu.Unlock()
+			return nil
+		},
+		RecordToolLogs: func(logs []store.ToolLog) error {
+			env.mu.Lock()
+			env.toolLogs = append(env.toolLogs, logs...)
 			env.mu.Unlock()
 			return nil
 		},
@@ -568,6 +575,38 @@ func TestToolConfirmationOnlyBlocksFullAgent(t *testing.T) {
 	case <-events.confirm:
 		t.Fatal("confirmation should be remembered per conversation and agent")
 	default:
+	}
+}
+
+func TestToolExecutionWritesLogs(t *testing.T) {
+	newRunner := func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, 4)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{"path":"a.go"}}}}`)
+		events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"file body"}]},"isError":false}`)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"done"}}`)
+		events <- json.RawMessage(`{"type":"agent_settled"}`)
+		close(events)
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	}
+	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
+	events := attachChatEvents(env.svc)
+
+	if _, err := env.svc.SendMessage("__default__", "read it", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	waitMessage(t, events.done)
+
+	env.mu.Lock()
+	logs := append([]store.ToolLog(nil), env.toolLogs...)
+	env.mu.Unlock()
+	if len(logs) != 1 {
+		t.Fatalf("got %d tool logs, want 1", len(logs))
+	}
+	log := logs[0]
+	if log.ToolName != "read" || log.Result != "file body" || log.IsError ||
+		!strings.Contains(log.Arguments, `"path":"a.go"`) ||
+		log.ConversationID != "__default__" || log.AgentID != "a" {
+		t.Fatalf("unexpected tool log: %#v", log)
 	}
 }
 

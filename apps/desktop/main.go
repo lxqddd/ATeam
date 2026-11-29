@@ -67,6 +67,8 @@ func main() {
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
 	sessionState := store.NewSessionStateRepo(db)
+	toolLogs := store.NewToolLogRepo(db)
+	toolService := api.NewToolService(toolLogs)
 	piRuntime := api.NewPiRuntime(
 		dirs, agentRepo, providerRepo, conversationRepo, sessionState,
 		settingsRepo, secrets,
@@ -123,6 +125,7 @@ func main() {
 		Advance:           sessionState.SetCursor,
 		ToolsConfirmed:    sessionState.ToolsConfirmed,
 		SetToolsConfirmed: sessionState.SetToolsConfirmed,
+		RecordToolLogs:    toolLogs.CreateMany,
 	})
 
 	wailsApp := application.New(application.Options{
@@ -137,6 +140,7 @@ func main() {
 			application.NewService(teamService),
 			application.NewService(conversationService),
 			application.NewService(chat),
+			application.NewService(toolService),
 			application.NewServiceWithOptions(avatars, application.ServiceOptions{
 				Route: "/media/avatars",
 			}),

@@ -55,6 +55,7 @@ vi.mock("../../lib/events", () => ({
   onMessageDelta: () => () => {},
   onMessageUpdated: () => () => {},
   onMessageDeleted: () => () => {},
+  onMessagePart: () => () => {},
   onRouting: (cb: (event: Record<string, unknown>) => void) => {
     eventCallbacks.routing = cb;
     return () => {};
@@ -375,6 +376,41 @@ describe("ChatPage", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "允许" }));
     expect(mocks.confirmTools).toHaveBeenCalledWith("c1", "a", true);
+  });
+
+  it("renders tool call cards from persisted parts", async () => {
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "m1",
+        conversationId: "c1",
+        role: "agent",
+        agentId: "a",
+        content: "done",
+        contentJson: JSON.stringify([
+          { type: "text", text: "done" },
+          {
+            type: "toolCall",
+            id: "c1",
+            name: "read",
+            arguments: { path: "a.go" },
+          },
+          {
+            type: "toolResult",
+            id: "c1",
+            name: "read",
+            content: "file body",
+          },
+        ]),
+        status: "done",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("read")).toBeInTheDocument();
+    expect(screen.getByText("file body")).toBeInTheDocument();
+    expect(screen.getByText("完成")).toBeInTheDocument();
   });
 
   it("keeps the composer disabled until a lead model is configured", () => {

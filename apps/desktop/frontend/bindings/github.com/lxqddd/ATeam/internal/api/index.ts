@@ -7,13 +7,15 @@ import * as ConversationService from "./conversationservice.js";
 import * as ProviderService from "./providerservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as TeamService from "./teamservice.js";
+import * as ToolService from "./toolservice.js";
 export {
     AgentService,
     ChatService,
     ConversationService,
     ProviderService,
     SettingsService,
-    TeamService
+    TeamService,
+    ToolService
 };
 
 export type {

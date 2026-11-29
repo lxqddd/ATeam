@@ -35,6 +35,21 @@ export type ToolConfirmationPayload = {
   messageId: string;
 };
 
+export type MessagePart = {
+  type: string;
+  id?: string;
+  text?: string;
+  name?: string;
+  arguments?: unknown;
+  content?: string;
+  isError?: boolean;
+};
+
+export type MessagePartPayload = {
+  messageId: string;
+  part: MessagePart;
+};
+
 export type ErrorPayload = {
   conversationId?: string;
   message: string;
@@ -84,6 +99,14 @@ export function onToolConfirmation(
 ): Unsubscribe {
   return Events.On("conversation:tool-confirmation", (event) => {
     cb(event.data as ToolConfirmationPayload);
+  });
+}
+
+export function onMessagePart(
+  cb: (event: MessagePartPayload) => void,
+): Unsubscribe {
+  return Events.On("conversation:message-part", (event) => {
+    cb(event.data as MessagePartPayload);
   });
 }
 

@@ -185,8 +185,9 @@ func TestSendMessageSetsConversationTitle(t *testing.T) {
 
 func TestSendMessagePersistsToolCalls(t *testing.T) {
 	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
-		events := make(chan json.RawMessage, 3)
+		events := make(chan json.RawMessage, 4)
 		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{"path":"a.go"}}}}`)
+		events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"file body"}]},"isError":false}`)
 		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"done"}}`)
 		events <- json.RawMessage(`{"type":"agent_settled"}`)
 		close(events)
@@ -213,10 +214,13 @@ func TestSendMessagePersistsToolCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	contentJSON := messages[1].ContentJSON
-	if !strings.Contains(contentJSON, `"type":"toolCall"`) ||
-		!strings.Contains(contentJSON, `"name":"read"`) ||
-		!strings.Contains(contentJSON, `"path":"a.go"`) {
-		t.Fatalf("tool call not persisted: %s", contentJSON)
+	for _, want := range []string{
+		`"type":"toolCall"`, `"id":"c1"`, `"name":"read"`,
+		`"path":"a.go"`, `"type":"toolResult"`, `"content":"file body"`,
+	} {
+		if !strings.Contains(contentJSON, want) {
+			t.Fatalf("tool parts missing %q: %s", want, contentJSON)
+		}
 	}
 }
 

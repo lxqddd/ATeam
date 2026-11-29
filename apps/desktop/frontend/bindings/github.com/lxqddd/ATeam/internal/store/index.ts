@@ -5,5 +5,6 @@ export type {
     Agent,
     Model,
     Provider,
-    Team
+    Team,
+    ToolLog
 } from "./models.js";
