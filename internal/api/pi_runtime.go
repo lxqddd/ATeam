@@ -1,0 +1,201 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/lxqddd/ATeam/internal/agent"
+	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/pihost"
+	providercfg "github.com/lxqddd/ATeam/internal/providers"
+	"github.com/lxqddd/ATeam/internal/secret"
+	"github.com/lxqddd/ATeam/internal/store"
+)
+
+const leadSystemPrompt = "你是 ATeam 的主 Agent。你负责在团队会话中决定由哪位成员回答；没有合适成员时自己回答。不要冒充其他成员，也不要输出路由信息。"
+
+type PiRuntime struct {
+	dirs          app.Dirs
+	agents        *store.AgentRepo
+	providers     *store.ProviderRepo
+	conversations *store.ConversationRepo
+	state         *store.SessionStateRepo
+	settings      *store.SettingsRepo
+	secrets       secret.Store
+}
+
+func NewPiRuntime(
+	dirs app.Dirs,
+	agents *store.AgentRepo,
+	providers *store.ProviderRepo,
+	conversations *store.ConversationRepo,
+	state *store.SessionStateRepo,
+	settings *store.SettingsRepo,
+	secrets secret.Store,
+) *PiRuntime {
+	return &PiRuntime{
+		dirs: dirs, agents: agents, providers: providers,
+		conversations: conversations, state: state, settings: settings,
+		secrets: secrets,
+	}
+}
+
+func (r *PiRuntime) Runner(
+	ctx context.Context,
+	conversationID, agentID string,
+) (*agent.Runner, func(), error) {
+	spec, err := r.buildSpec(conversationID, agentID)
+	if err != nil {
+		return nil, nil, err
+	}
+	client, err := pihost.Start(ctx, spec)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	stateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	data, err := client.Call(stateCtx, pihost.Command{Type: "get_state"})
+	if err != nil {
+		_ = client.Close()
+		return nil, nil, fmt.Errorf("read pi session state: %w", err)
+	}
+	var state struct {
+		SessionFile string `json:"sessionFile"`
+	}
+	if err := json.Unmarshal(data, &state); err != nil {
+		_ = client.Close()
+		return nil, nil, fmt.Errorf("decode pi state: %w", err)
+	}
+	if state.SessionFile != "" {
+		if err := r.state.SetSessionPath(conversationID, agentID, state.SessionFile); err != nil {
+			_ = client.Close()
+			return nil, nil, err
+		}
+	}
+	_ = r.state.Touch(conversationID, agentID)
+
+	return agent.NewRunner(client), func() { _ = client.Close() }, nil
+}
+
+func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, error) {
+	agentRow, err := r.agents.Get(agentID)
+	if err != nil {
+		return pihost.Spec{}, fmt.Errorf("agent not found: %s", agentID)
+	}
+	modelID := agentRow.ModelID
+	if modelID == "" && agentRow.IsSystem {
+		if value, ok, err := r.settings.Get("leadModelId"); err == nil && ok {
+			modelID = value
+		}
+	}
+	if modelID == "" {
+		return pihost.Spec{}, fmt.Errorf("agent has no model configured")
+	}
+	model, err := r.providers.GetModel(modelID)
+	if err != nil {
+		return pihost.Spec{}, fmt.Errorf("model not found: %s", modelID)
+	}
+	if !model.Enabled {
+		return pihost.Spec{}, fmt.Errorf("model is disabled: %s", model.ModelKey)
+	}
+	provider, err := r.providers.GetProvider(model.ProviderID)
+	if err != nil {
+		return pihost.Spec{}, fmt.Errorf("provider not found for model: %s", model.ModelKey)
+	}
+	if !provider.Enabled {
+		return pihost.Spec{}, fmt.Errorf("provider is disabled: %s", provider.Name)
+	}
+
+	conversation, err := r.conversations.Get(conversationID)
+	if err != nil {
+		return pihost.Spec{}, fmt.Errorf("conversation not found: %s", conversationID)
+	}
+	sessionPath, err := r.state.Get(conversationID, agentID)
+	if err != nil {
+		return pihost.Spec{}, err
+	}
+
+	args := []string{
+		"--mode", "rpc",
+		"--agent-dir", r.dirs.Pi,
+		"--provider", provider.ProviderKey,
+		"--model", model.ModelKey,
+		"--system-prompt", systemPromptFor(agentRow),
+		"--no-context-files",
+		"--no-extensions",
+		"--no-skills",
+		"--no-prompt-templates",
+		"--no-themes",
+		"--no-mcp",
+	}
+	if agentRow.ThinkingLevel != "" {
+		args = append(args, "--thinking", agentRow.ThinkingLevel)
+	}
+	switch {
+	case agentRow.IsSystem || agentRow.ToolsLevel == "none":
+		args = append(args, "--no-tools")
+	case agentRow.ToolsLevel == "readonly":
+		args = append(args, "--tools", "read,grep,find,ls")
+	}
+	if sessionPath != "" {
+		args = append(args, "--session", sessionPath)
+	} else {
+		args = append(
+			args,
+			"--session-dir", r.dirs.Sessions,
+			"--name", agentRow.Name,
+		)
+	}
+
+	providerRows, err := r.providers.ListProviders()
+	if err != nil {
+		return pihost.Spec{}, err
+	}
+	env, err := providercfg.EnvFor(providerRows, r.secrets)
+	if err != nil {
+		return pihost.Spec{}, err
+	}
+	env["PI_OFFLINE"] = "1"
+	env["PI_TELEMETRY"] = "0"
+	env["PI_SKIP_VERSION_CHECK"] = "1"
+
+	dir := r.dirs.Root
+	if conversation.WorkspacePath != "" {
+		if info, err := os.Stat(conversation.WorkspacePath); err == nil && info.IsDir() {
+			dir = conversation.WorkspacePath
+		}
+	}
+
+	return pihost.Spec{
+		Bin:  piBinaryPath(),
+		Args: args,
+		Dir:  dir,
+		Env:  env,
+	}, nil
+}
+
+func systemPromptFor(agentRow store.Agent) string {
+	if agentRow.IsSystem {
+		return leadSystemPrompt
+	}
+	if strings.TrimSpace(agentRow.SystemPrompt) != "" {
+		return agentRow.SystemPrompt
+	}
+	role := agentRow.Role
+	if role == "" {
+		role = "团队成员"
+	}
+	return fmt.Sprintf("你是团队中的%s（%s）。%s", agentRow.Name, role, agentRow.Description)
+}
+
+func piBinaryPath() string {
+	if value := strings.TrimSpace(os.Getenv("ATEAM_PI_BIN")); value != "" {
+		return value
+	}
+	return "pi"
+}

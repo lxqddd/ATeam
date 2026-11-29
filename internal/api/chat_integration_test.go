@@ -20,7 +20,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		t.Fatalf("build fakepi: %v\n%s", err, out)
 	}
 
-	svc := newTestChatService(t, func(ctx context.Context) (*agent.Runner, func(), error) {
+	svc := newTestChatService(t, func(ctx context.Context, _, _ string) (*agent.Runner, func(), error) {
 		client, err := pihost.Start(ctx, pihost.Spec{Bin: bin})
 		if err != nil {
 			return nil, nil, err

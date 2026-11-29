@@ -1,18 +1,15 @@
 package main
 
 import (
-	"context"
 	"embed"
+	"fmt"
 	"log"
 	"log/slog"
-	"os"
 	"path/filepath"
 
-	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/media"
-	"github.com/lxqddd/ATeam/internal/pihost"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -69,18 +66,34 @@ func main() {
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
-	// M0 uses the go-run fake agent; M2 replaces this with the bundled pi runtime.
-	chat := api.NewChatService(messages, conversationRepo, "__default__", func(ctx context.Context) (*agent.Runner, func(), error) {
-		client, err := pihost.Start(ctx, pihost.Spec{
-			Bin:  "go",
-			Args: []string{"run", "./cmd/fakepi"},
-			Dir:  fakePiDir(),
-		})
+	sessionState := store.NewSessionStateRepo(db)
+	piRuntime := api.NewPiRuntime(
+		dirs, agentRepo, providerRepo, conversationRepo, sessionState,
+		settingsRepo, secrets,
+	)
+	responder := func(conversationID string) (string, error) {
+		conversation, err := conversationRepo.Get(conversationID)
 		if err != nil {
-			return nil, nil, err
+			return "", err
 		}
-		return agent.NewRunner(client), func() { _ = client.Close() }, nil
-	})
+		team, err := teamRepo.Get(conversation.TeamID)
+		if err != nil {
+			return "", err
+		}
+		for _, memberID := range team.MemberIDs {
+			member, err := agentRepo.Get(memberID)
+			if err == nil && member.Enabled && member.ModelID != "" {
+				return memberID, nil
+			}
+		}
+		if lead, ok, err := settingsRepo.Get("leadModelId"); err == nil && ok && lead != "" {
+			return "__lead__", nil
+		}
+		return "", fmt.Errorf("no agent or lead model configured")
+	}
+	chat := api.NewChatService(
+		messages, conversationRepo, "__default__", responder, piRuntime.Runner,
+	)
 
 	wailsApp := application.New(application.Options{
 		Name:        "ATeam",
@@ -125,15 +138,4 @@ func main() {
 	if err := wailsApp.Run(); err != nil {
 		log.Fatal(err)
 	}
-}
-
-func fakePiDir() string {
-	wd, err := os.Getwd()
-	if err != nil {
-		return "."
-	}
-	if filepath.Base(wd) == "desktop" && filepath.Base(filepath.Dir(wd)) == "apps" {
-		return filepath.Dir(filepath.Dir(wd))
-	}
-	return wd
 }

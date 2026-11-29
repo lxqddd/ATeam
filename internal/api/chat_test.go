@@ -22,7 +22,7 @@ func (f *fakeAgentClient) Close() error                         { return nil }
 
 func newTestChatService(
 	t *testing.T,
-	newRunner func(context.Context) (*agent.Runner, func(), error),
+	newRunner func(context.Context, string, string) (*agent.Runner, func(), error),
 ) *ChatService {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -33,16 +33,18 @@ func newTestChatService(
 	if err := store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
+	responder := func(string) (string, error) { return "__lead__", nil }
 	return NewChatService(
 		store.NewMessageRepo(db),
 		store.NewConversationRepo(db),
 		"__default__",
+		responder,
 		newRunner,
 	)
 }
 
-func immediateRunner(text string) func(context.Context) (*agent.Runner, func(), error) {
-	return func(context.Context) (*agent.Runner, func(), error) {
+func immediateRunner(text string) func(context.Context, string, string) (*agent.Runner, func(), error) {
+	return func(context.Context, string, string) (*agent.Runner, func(), error) {
 		events := make(chan json.RawMessage, 2)
 		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"` + text + `"}}`)
 		events <- json.RawMessage(`{"type":"agent_settled"}`)
@@ -107,7 +109,7 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 
 func TestStopMessageMarksStopped(t *testing.T) {
 	events := make(chan json.RawMessage)
-	svc := newTestChatService(t, func(context.Context) (*agent.Runner, func(), error) {
+	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
 		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
 	})
 

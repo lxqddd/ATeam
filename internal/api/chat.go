@@ -16,22 +16,29 @@ type ChatService struct {
 	messages       *store.MessageRepo
 	conversations  *store.ConversationRepo
 	conversationID string
-	newRunner      func(ctx context.Context) (*agent.Runner, func(), error)
-	emitFn         func(name string, data any)
-	mu             sync.Mutex
-	active         map[string]context.CancelFunc
+	responder      func(conversationID string) (string, error)
+	newRunner      func(
+		ctx context.Context, conversationID, agentID string,
+	) (*agent.Runner, func(), error)
+	emitFn func(name string, data any)
+	mu     sync.Mutex
+	active map[string]context.CancelFunc
 }
 
 func NewChatService(
 	messages *store.MessageRepo,
 	conversations *store.ConversationRepo,
 	conversationID string,
-	newRunner func(ctx context.Context) (*agent.Runner, func(), error),
+	responder func(conversationID string) (string, error),
+	newRunner func(
+		ctx context.Context, conversationID, agentID string,
+	) (*agent.Runner, func(), error),
 ) *ChatService {
 	return &ChatService{
 		messages:       messages,
 		conversations:  conversations,
 		conversationID: conversationID,
+		responder:      responder,
 		newRunner:      newRunner,
 		emitFn:         emitEvent,
 		active:         map[string]context.CancelFunc{},
@@ -93,6 +100,10 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 	if len([]rune(text)) > 32000 {
 		return "", fmt.Errorf("message exceeds 32000 characters")
 	}
+	agentID, err := s.responder(s.conversationID)
+	if err != nil {
+		return "", err
+	}
 
 	user, err := s.messages.Create(
 		s.conversationID, "user", "", text, "done",
@@ -105,7 +116,7 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 		_ = s.conversations.Touch(s.conversationID)
 	}
 	reply, err := s.messages.Create(
-		s.conversationID, "agent", "__lead__", "", "streaming",
+		s.conversationID, "agent", agentID, "", "streaming",
 	)
 	if err != nil {
 		return "", err
@@ -127,7 +138,7 @@ func (s *ChatService) SendMessage(text string) (string, error) {
 			s.mu.Unlock()
 		}()
 
-		runner, closeFn, err := s.newRunner(ctx)
+		runner, closeFn, err := s.newRunner(ctx, s.conversationID, agentID)
 		if err != nil {
 			_ = s.messages.Update(reply.ID, "", "error", err.Error())
 			reply.Status = "error"
