@@ -77,30 +77,64 @@ export function ModelsPage() {
     }
   }
 
-  function addPreset(key: string) {
-    void run("add", async () => {
-      await ProviderService.AddPreset(key);
+  function createProvider(action: () => Promise<Provider>, apiKey: string) {
+    void (async () => {
+      setBusy("add");
+      setError("");
+      setNotice("");
+      let provider: Provider;
+      try {
+        provider = await action();
+      } catch (cause) {
+        setError(errorText(cause));
+        setBusy("");
+        return;
+      }
+      let keyError = "";
+      const trimmedKey = apiKey.trim();
+      if (trimmedKey) {
+        try {
+          await ProviderService.SaveProviderKey(provider.id, trimmedKey);
+        } catch (cause) {
+          keyError = errorText(cause);
+        }
+      }
       setAddOpen(false);
-      setNotice(t("models.notice.created"));
-    });
+      await load();
+      setBusy("");
+      if (keyError) {
+        setError(keyError);
+      } else {
+        setNotice(
+          t(trimmedKey ? "models.notice.createdWithKey" : "models.notice.created"),
+        );
+      }
+    })();
   }
 
-  function addCustom(input: { name: string; baseUrl: string; apiType: string }) {
-    void run("add", async () => {
-      await ProviderService.CreateProvider({
-        kind: "custom",
-        presetKey: "",
-        providerKey: "",
-        name: input.name,
-        baseUrl: input.baseUrl,
-        apiType: input.apiType,
-        envVar: "",
-        compatJson: "",
-        enabled: true,
-      });
-      setAddOpen(false);
-      setNotice(t("models.notice.created"));
-    });
+  function addPreset(key: string, apiKey: string) {
+    createProvider(() => ProviderService.AddPreset(key), apiKey);
+  }
+
+  function addCustom(
+    input: { name: string; baseUrl: string; apiType: string },
+    apiKey: string,
+  ) {
+    createProvider(
+      () =>
+        ProviderService.CreateProvider({
+          kind: "custom",
+          presetKey: "",
+          providerKey: "",
+          name: input.name,
+          baseUrl: input.baseUrl,
+          apiType: input.apiType,
+          envVar: "",
+          compatJson: "",
+          enabled: true,
+        }),
+      apiKey,
+    );
   }
 
   async function saveKey(provider: Provider, key: string) {
@@ -133,11 +167,14 @@ export function ModelsPage() {
     }
   }
 
-  async function saveModel(input: ModelInput) {
+  async function saveModel(input: ModelInput, apiKey: string) {
     setBusy("model");
     setError("");
     try {
       await ProviderService.SaveModel(input);
+      if (apiKey.trim()) {
+        await ProviderService.SaveProviderKey(input.providerId, apiKey.trim());
+      }
       await load();
     } catch (cause) {
       setError(errorText(cause));

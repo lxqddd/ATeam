@@ -45,16 +45,26 @@ beforeEach(() => {
 });
 
 describe("ModelsPage", () => {
-  it("shows the empty state and adds a preset", async () => {
-    mocks.addPreset.mockResolvedValue({});
+  it("shows the empty state and adds a preset with its key", async () => {
+    mocks.addPreset.mockResolvedValue({ id: "p1", providerKey: "deepseek" });
+    mocks.saveProviderKey.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<ModelsPage />);
 
     expect(await screen.findByText("还没有供应商")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "添加供应商" }));
     await user.click(screen.getByRole("button", { name: "DeepSeek" }));
+    await user.type(
+      screen.getByPlaceholderText("sk-..."),
+      "sk-test",
+    );
+    await user.click(screen.getByRole("button", { name: "创建" }));
 
     expect(mocks.addPreset).toHaveBeenCalledWith("deepseek");
+    expect(mocks.saveProviderKey).toHaveBeenCalledWith("p1", "sk-test");
+    expect(
+      await screen.findByText(/Key 已保存到本地配置文件/),
+    ).toBeInTheDocument();
   });
 
   it("renders a provider and its models", async () => {
@@ -92,5 +102,36 @@ describe("ModelsPage", () => {
     expect(await screen.findByText("DeepSeek")).toBeInTheDocument();
     expect(await screen.findByText("deepseek-chat")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "测试连通性" })).toBeEnabled();
+  });
+
+  it("saves an API key while adding a model", async () => {
+    mocks.listProviders.mockResolvedValue([
+      {
+        id: "p1",
+        kind: "preset",
+        providerKey: "deepseek",
+        name: "DeepSeek",
+        baseUrl: "https://api.deepseek.com",
+        apiType: "openai-completions",
+        envVar: "DEEPSEEK_API_KEY",
+        enabled: true,
+        createdAt: "2026-11-29T00:00:00Z",
+        updatedAt: "2026-11-29T00:00:00Z",
+      },
+    ]);
+    mocks.listModels.mockResolvedValue([]);
+    mocks.saveModel.mockResolvedValue(undefined);
+    mocks.saveProviderKey.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ModelsPage />);
+
+    await screen.findByText("DeepSeek");
+    await user.click(screen.getByRole("button", { name: "添加模型" }));
+    await user.type(screen.getByPlaceholderText("qwen-max"), "deepseek-chat");
+    await user.type(screen.getByPlaceholderText("sk-..."), "sk-model");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(mocks.saveModel).toHaveBeenCalled();
+    expect(mocks.saveProviderKey).toHaveBeenCalledWith("p1", "sk-model");
   });
 });

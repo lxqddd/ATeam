@@ -12,7 +12,7 @@ export function ModelDialog({
 }: {
   provider: Provider;
   onClose: () => void;
-  onSave: (input: ModelInput) => Promise<void>;
+  onSave: (input: ModelInput, apiKey: string) => Promise<void>;
   busy: boolean;
 }) {
   const { t } = useI18n();
@@ -21,22 +21,26 @@ export function ModelDialog({
   const [contextWindow, setContextWindow] = useState("128000");
   const [maxTokens, setMaxTokens] = useState("16384");
   const [reasoning, setReasoning] = useState(false);
+  const [apiKey, setApiKey] = useState("");
   const [error, setError] = useState("");
 
   async function submit() {
     setError("");
     try {
-      await onSave({
-        providerId: provider.id,
-        modelKey: modelKey.trim(),
-        displayName: displayName.trim() || modelKey.trim(),
-        contextWindow: Number(contextWindow) || 128000,
-        maxTokens: Number(maxTokens) || 16384,
-        reasoning,
-        inputModalities: ["text"],
-        costJson: "{}",
-        enabled: true,
-      });
+      await onSave(
+        {
+          providerId: provider.id,
+          modelKey: modelKey.trim(),
+          displayName: displayName.trim() || modelKey.trim(),
+          contextWindow: Number(contextWindow) || 128000,
+          maxTokens: Number(maxTokens) || 16384,
+          reasoning,
+          inputModalities: ["text"],
+          costJson: "{}",
+          enabled: true,
+        },
+        apiKey,
+      );
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -92,6 +96,20 @@ export function ModelDialog({
             onChange={(event) => setReasoning(event.target.checked)}
           />
           {t("models.modelDialog.reasoning")}
+        </label>
+        <label className="block text-[12px] text-ink-muted">
+          {t("models.modelDialog.apiKey")}
+          <input
+            type="password"
+            className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 font-mono text-[13px] text-ink"
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            placeholder={t("models.addDialog.apiKeyPlaceholder")}
+            autoComplete="off"
+          />
+          <span className="mt-1 block text-[11px] text-ink-subtle">
+            {t("models.addDialog.keyHint")}
+          </span>
         </label>
         {error && <p className="text-[12px] text-danger">{error}</p>}
         <div className="flex justify-end gap-2 pt-2">
