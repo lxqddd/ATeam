@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lxqddd/ATeam/internal/store"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type ConversationView struct {
@@ -23,13 +24,34 @@ type ConversationView struct {
 type ConversationService struct {
 	conversations *store.ConversationRepo
 	teams         *store.TeamRepo
+	openDirectory func() (string, error)
 }
 
 func NewConversationService(
 	conversations *store.ConversationRepo,
 	teams *store.TeamRepo,
 ) *ConversationService {
-	return &ConversationService{conversations: conversations, teams: teams}
+	return &ConversationService{
+		conversations: conversations,
+		teams:         teams,
+		openDirectory: openWorkspaceDirectory,
+	}
+}
+
+func openWorkspaceDirectory() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", fmt.Errorf("directory dialog is unavailable")
+	}
+	return app.Dialog.OpenFile().
+		CanChooseFiles(false).
+		CanChooseDirectories(true).
+		SetTitle("选择工作目录").
+		PromptForSingleSelection()
+}
+
+func (s *ConversationService) PickWorkspace() (string, error) {
+	return s.openDirectory()
 }
 
 func (s *ConversationService) ListConversations(

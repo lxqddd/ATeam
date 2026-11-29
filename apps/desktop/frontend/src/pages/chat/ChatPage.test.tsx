@@ -33,10 +33,12 @@ vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice", ()
 vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice", () => ({
   GetConversation: mocks.getConversation,
   MarkConversationRead: mocks.markConversationRead,
+  ListConversations: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice", () => ({
   GetTeam: mocks.getTeam,
+  ListTeams: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice", () => ({

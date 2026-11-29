@@ -3,6 +3,7 @@ import { Panel } from "./Panel";
 import { Rail } from "./Rail";
 import { TitleBar } from "./TitleBar";
 import { Workspace } from "./Workspace";
+import { ConversationsPanel } from "../../pages/chat/ConversationsPanel";
 import { useUiStore } from "../../stores/ui";
 
 const meta: Record<string, { title: string; panel: string }> = {
@@ -13,6 +14,9 @@ const meta: Record<string, { title: string; panel: string }> = {
 };
 
 function PanelBody({ path }: { path: string }) {
+  if (path.startsWith("/chat")) {
+    return <ConversationsPanel />;
+  }
   if (path === "/settings") {
     return (
       <nav className="flex flex-col gap-1 px-1 py-1">

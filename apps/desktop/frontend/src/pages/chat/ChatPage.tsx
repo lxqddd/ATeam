@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   AtSign,
   RotateCcw,
@@ -30,6 +30,10 @@ import {
   type ToolConfirmationPayload,
 } from "../../lib/events";
 import { useSettingsStore } from "../../stores/settings";
+import { useUiStore } from "../../stores/ui";
+import { GettingStarted } from "./GettingStarted";
+import { NewConversationDialog } from "./NewConversationDialog";
+import { TeamsDialog } from "./TeamsDialog";
 
 const LEAD_AGENT_ID = "__lead__";
 const FALLBACK_CONVERSATION_ID = "__default__";
@@ -125,9 +129,14 @@ export function ChatPage() {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const navigate = useNavigate();
   const settings = useSettingsStore((s) => s.settings);
   const settingsLoaded = useSettingsStore((s) => s.loaded);
   const needsLeadModel = settingsLoaded && !settings?.leadModelId;
+  const setupDialog = useUiStore((s) => s.setupDialog);
+  const openSetupDialog = useUiStore((s) => s.openSetupDialog);
+  const closeSetupDialog = useUiStore((s) => s.closeSetupDialog);
+  const refreshSidebar = useUiStore((s) => s.refreshSidebar);
 
   const memberByID = useMemo(
     () => new Map(members.map((member) => [member.id, member])),
@@ -202,9 +211,9 @@ export function ChatPage() {
             avatarPath: agent.avatarPath,
           }));
         setMembers(memberRows);
-        void ConversationService.MarkConversationRead(conversationID, 0).catch(
-          () => {},
-        );
+        void ConversationService.MarkConversationRead(conversationID, 0)
+          .then(() => refreshSidebar())
+          .catch(() => {});
       }
     }
 
@@ -231,7 +240,7 @@ export function ChatPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [conversationID]);
+  }, [conversationID, refreshSidebar]);
 
   useEffect(() => {
     if (!conversationID) return;
@@ -246,6 +255,11 @@ export function ChatPage() {
       setMessages((previous) => upsert(previous, message));
       if (message.role === "agent" && message.status === "streaming") {
         setStreamingIDs((previous) => new Set(previous).add(message.id));
+      }
+      if (message.role === "agent") {
+        void ConversationService.MarkConversationRead(conversationID, 0)
+          .then(() => refreshSidebar())
+          .catch(() => {});
       }
     });
 
@@ -270,6 +284,11 @@ export function ChatPage() {
         else next.delete(message.id);
         return next;
       });
+      if (message.role === "agent" && message.status !== "streaming") {
+        void ConversationService.MarkConversationRead(conversationID, 0)
+          .then(() => refreshSidebar())
+          .catch(() => {});
+      }
     });
 
     const offDeleted = onMessageDeleted((messageId) => {
@@ -339,7 +358,7 @@ export function ChatPage() {
     };
     // agentName only changes with members, which is captured per render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationID, memberByID]);
+  }, [conversationID, memberByID, refreshSidebar]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -545,14 +564,10 @@ export function ChatPage() {
           <p className="text-center text-[12px] text-ink-subtle">加载中…</p>
         )}
         {!loading && messages.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-            <h2 className="text-lg font-semibold">开始一段团队对话</h2>
-            <p className="max-w-sm text-sm text-ink-muted">
-              {members.length > 0
-                ? "直接发送消息由主 Agent 分配，或输入 @ 指定成员。"
-                : "先配置主 Agent 模型，再开始对话。"}
-            </p>
-          </div>
+          <GettingStarted
+            onOpenTeams={() => openSetupDialog("teams")}
+            onOpenConversation={() => openSetupDialog("conversation")}
+          />
         )}
 
         {messages.map((message) =>
@@ -845,6 +860,21 @@ export function ChatPage() {
           </div>
         </div>
       )}
+      <TeamsDialog
+        open={setupDialog === "teams"}
+        onClose={closeSetupDialog}
+        onChanged={refreshSidebar}
+      />
+      <NewConversationDialog
+        open={setupDialog === "conversation"}
+        onClose={closeSetupDialog}
+        onNeedTeam={() => openSetupDialog("teams")}
+        onCreated={(createdID) => {
+          closeSetupDialog();
+          refreshSidebar();
+          navigate(`/chat/${createdID}`);
+        }}
+      />
     </div>
   );
 }

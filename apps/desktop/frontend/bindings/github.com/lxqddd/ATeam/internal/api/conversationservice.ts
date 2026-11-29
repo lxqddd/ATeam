@@ -29,6 +29,10 @@ export function MarkConversationRead(id: string, seq: number): $CancellablePromi
     return $Call.ByID(455771147, id, seq);
 }
 
+export function PickWorkspace(): $CancellablePromise<string> {
+    return $Call.ByID(1216862981);
+}
+
 export function RenameConversation(id: string, title: string): $CancellablePromise<void> {
     return $Call.ByID(2145581868, id, title);
 }
