@@ -4,6 +4,7 @@ import { useSettingsStore } from "../../stores/settings";
 import { BackgroundSetting } from "./BackgroundSetting";
 import { DataSettings } from "./DataSettings";
 import { LeadModelSetting } from "./LeadModelSetting";
+import { TranscriptViewSetting } from "./TranscriptViewSetting";
 
 export function SettingsPage() {
   const { t, locale } = useI18n();
@@ -22,6 +23,12 @@ export function SettingsPage() {
         <h2 className="text-sm font-medium">{t("theme.appearance")}</h2>
         <p className="mt-1 text-xs text-ink-muted">{t("theme.hint")}</p>
         <ThemeSwitcher />
+      </section>
+
+      <section className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4">
+        <h2 className="text-sm font-medium">{t("transcript.title")}</h2>
+        <p className="mt-1 text-xs text-ink-muted">{t("transcript.hint")}</p>
+        <TranscriptViewSetting />
       </section>
 
       <section className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4">

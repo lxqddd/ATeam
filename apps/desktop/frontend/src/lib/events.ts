@@ -43,6 +43,9 @@ export type MessagePart = {
   arguments?: unknown;
   content?: string;
   isError?: boolean;
+  /** Client-side tool start/end times; only live events carry them, persisted parts do not. */
+  startedAt?: number;
+  endedAt?: number;
 };
 
 export type MessagePartPayload = {

@@ -70,6 +70,11 @@ vi.mock("../../lib/events", () => ({
 
 import { ChatPage } from "./ChatPage";
 import { useSettingsStore } from "../../stores/settings";
+import {
+  getSessionTranscriptView,
+  resetTranscriptViewsForTest,
+  setGlobalTranscriptView,
+} from "../../lib/transcriptView";
 
 const conversation = {
   id: "c1",
@@ -128,6 +133,7 @@ function renderPage(conversationID = "c1") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetTranscriptViewsForTest();
   eventCallbacks.routing = null;
   eventCallbacks.confirmation = null;
   mocks.defaultConversationID.mockResolvedValue("c1");
@@ -402,7 +408,7 @@ describe("ChatPage", () => {
     expect(mocks.confirmTools).toHaveBeenCalledWith("c1", "a", true);
   });
 
-  it("renders tool call cards from persisted parts", async () => {
+  it("collapses tools into the minimal activity row until expanded", async () => {
     mocks.getMessages.mockResolvedValue([
       {
         id: "m1",
@@ -430,14 +436,86 @@ describe("ChatPage", () => {
         createdAt: "",
       },
     ]);
+    const user = userEvent.setup();
     renderPage();
 
+    const bar = await screen.findByRole("button", { name: "步骤记录" });
+    expect(screen.queryByText("read")).not.toBeInTheDocument();
+    await user.click(bar);
     expect(await screen.findByText("read")).toBeInTheDocument();
+    await user.click(screen.getByText("read"));
     expect(screen.getByText("file body")).toBeInTheDocument();
-    expect(screen.getByText("完成")).toBeInTheDocument();
   });
 
-  it("renders markdown, code copy and thinking", async () => {
+  it("switches the transcript view for the current conversation", async () => {
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "m1",
+        conversationId: "c1",
+        role: "agent",
+        agentId: "a",
+        content: "done",
+        contentJson: JSON.stringify([
+          {
+            type: "toolCall",
+            id: "c1",
+            name: "read",
+            arguments: { path: "a.go" },
+          },
+          {
+            type: "toolResult",
+            id: "c1",
+            name: "read",
+            content: "file body",
+          },
+        ]),
+        status: "done",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+
+    const select = await screen.findByRole("combobox", {
+      name: "显示详细程度",
+    });
+    await user.selectOptions(select, "verbose");
+    expect(await screen.findByText("file body")).toBeInTheDocument();
+    expect(getSessionTranscriptView("c1")).toBe("verbose");
+
+    await user.selectOptions(select, "");
+    expect(
+      await screen.findByRole("button", { name: "步骤记录" }),
+    ).toBeInTheDocument();
+    expect(getSessionTranscriptView("c1")).toBeNull();
+  });
+
+  it("keeps a thinking summary when there are no tool calls in normal view", async () => {
+    setGlobalTranscriptView("normal");
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "m1",
+        conversationId: "c1",
+        role: "agent",
+        agentId: "a",
+        content: "answer",
+        contentJson: JSON.stringify([
+          { type: "thinking", content: "weigh options" },
+        ]),
+        status: "done",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText("已思考")).toBeInTheDocument();
+    expect(screen.getByText("weigh options")).toBeInTheDocument();
+  });
+
+  it("renders markdown, code copy and thinking in the verbose view", async () => {
+    setGlobalTranscriptView("verbose");
     mocks.getMessages.mockResolvedValue([
       {
         id: "m1",
@@ -458,7 +536,7 @@ describe("ChatPage", () => {
 
     const bold = await screen.findByText("bold");
     expect(bold.tagName).toBe("STRONG");
-    expect(screen.getByText("思考过程")).toBeInTheDocument();
+    expect(screen.getByText("已思考")).toBeInTheDocument();
     expect(screen.getByText("plan step")).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "复制代码" }),

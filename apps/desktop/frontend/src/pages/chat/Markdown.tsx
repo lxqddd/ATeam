@@ -75,7 +75,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 export function Markdown({ content }: { content: string }) {
   return (
-    <div className="markdown text-[13px] leading-relaxed text-ink">
+    <div className="markdown text-[14px] leading-[22px] text-ink">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
@@ -113,7 +113,7 @@ export function Collapsible({
       >
         {children}
         {!expanded && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--cd-chat-tool-detail-bg)] to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[var(--cd-panel-bg-subtle)] to-transparent" />
         )}
       </div>
       <button
@@ -124,28 +124,6 @@ export function Collapsible({
         {expanded ? t("markdown.collapse") : t("markdown.expand")}
       </button>
     </div>
-  );
-}
-
-export function ThinkingBlock({
-  content,
-  live,
-}: {
-  content: string;
-  live?: string;
-}) {
-  const { t } = useI18n();
-  const text = [content, live ?? ""].filter(Boolean).join("");
-  if (!text.trim()) return null;
-  return (
-    <details className="group mb-2 rounded-lg border border-line-subtle bg-[var(--cd-chat-tool-detail-bg)] px-2.5 py-1.5 text-[12px]">
-      <summary className="cursor-pointer list-none text-[11px] text-ink-subtle">
-        {live ? t("markdown.thinkingLive") : t("markdown.thinking")}
-      </summary>
-      <div className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-relaxed text-ink-muted">
-        {text}
-      </div>
-    </details>
   );
 }
 

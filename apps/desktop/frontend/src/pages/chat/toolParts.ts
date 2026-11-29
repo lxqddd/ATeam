@@ -28,13 +28,27 @@ export function mergeToolParts(
 ): MessagePart[] {
   if (live.length === 0) return persisted;
   const merged = [...persisted];
-  const seen = new Set(
-    persisted.map((part) => `${part.type}:${part.id ?? part.name ?? ""}`),
+  const indexByKey = new Map(
+    merged.map((part, index) => [
+      `${part.type}:${part.id ?? part.name ?? ""}`,
+      index,
+    ]),
   );
   for (const part of live) {
     const key = `${part.type}:${part.id ?? part.name ?? ""}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      const existing = merged[existingIndex];
+      if (existing.startedAt === undefined && part.startedAt !== undefined) {
+        merged[existingIndex] = {
+          ...existing,
+          startedAt: part.startedAt,
+          endedAt: existing.endedAt ?? part.endedAt,
+        };
+      }
+      continue;
+    }
+    indexByKey.set(key, merged.length);
     merged.push(part);
   }
   return merged;

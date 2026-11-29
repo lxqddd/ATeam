@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
   AtSign,
+  ChevronDown,
+  Eye,
   FolderOpen,
   Gauge,
   RotateCcw,
@@ -36,7 +38,9 @@ import {
   type ToolConfirmationPayload,
 } from "../../lib/events";
 import { formatCompactNumber, formatCost as formatCurrency } from "../../lib/format";
+import { TRANSCRIPT_VIEWS, type TranscriptView } from "../../lib/transcriptView";
 import { useI18n } from "../../lib/useI18n";
+import { useTranscriptView } from "../../lib/useTranscriptView";
 import { useSettingsStore } from "../../stores/settings";
 import { useUiStore } from "../../stores/ui";
 import { GettingStarted } from "./GettingStarted";
@@ -44,11 +48,10 @@ import {
   Collapsible,
   CopyButton,
   Markdown,
-  ThinkingBlock,
 } from "./Markdown";
 import { NewConversationDialog } from "./NewConversationDialog";
+import { RunActivity, StreamingStatus } from "./RunActivity";
 import { TeamsDialog } from "./TeamsDialog";
-import { ToolCallCard } from "./ToolCallCard";
 import { mergeToolParts, pairToolParts } from "./toolParts";
 import { ToolLogsDialog } from "./ToolLogsDialog";
 import { UsageDialog } from "./UsageDialog";
@@ -62,6 +65,12 @@ type PendingConfirmation = ToolConfirmationPayload & { agentName: string };
 
 function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+function parseTimestamp(value?: string): number | undefined {
+  if (!value) return undefined;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function toMessage(payload: MessagePayload, conversationID: string): Message {
@@ -172,6 +181,7 @@ export function ChatPage() {
   const [routingIDs, setRoutingIDs] = useState<Set<string>>(new Set());
   const [liveParts, setLiveParts] = useState<Record<string, MessagePart[]>>({});
   const [liveThinking, setLiveThinking] = useState<Record<string, string>>({});
+  const [runEnds, setRunEnds] = useState<Record<string, number>>({});
   const [toolLogsOpen, setToolLogsOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [usageRefresh, setUsageRefresh] = useState(0);
@@ -207,6 +217,7 @@ export function ChatPage() {
   }
 
   const conversationID = routeConversationID ?? defaultConversationID;
+  const transcriptView = useTranscriptView(conversationID);
 
   useEffect(() => {
     if (routeConversationID) return;
@@ -286,6 +297,7 @@ export function ChatPage() {
       setRoutingIDs(new Set());
       setLiveParts({});
       setLiveThinking({});
+      setRunEnds({});
       setPendingConfirmations([]);
       setCanMarkRead(false);
       void load()
@@ -352,13 +364,33 @@ export function ChatPage() {
         else next.delete(message.id);
         return next;
       });
-      if (message.status !== "streaming") {
+      if (message.role === "agent" && message.status === "streaming") {
+        // A retry restarts the same message id; drop the previous run's state.
         setLiveParts((previous) => {
           if (!(message.id in previous)) return previous;
           const next = { ...previous };
           delete next[message.id];
           return next;
         });
+        setRunEnds((previous) => {
+          if (!(message.id in previous)) return previous;
+          const next = { ...previous };
+          delete next[message.id];
+          return next;
+        });
+        setLiveThinking((previous) => {
+          if (!(message.id in previous)) return previous;
+          const next = { ...previous };
+          delete next[message.id];
+          return next;
+        });
+      }
+      if (message.role === "agent" && message.status !== "streaming") {
+        setRunEnds((previous) =>
+          previous[message.id] !== undefined
+            ? previous
+            : { ...previous, [message.id]: Date.now() },
+        );
         setLiveThinking((previous) => {
           if (!(message.id in previous)) return previous;
           const next = { ...previous };
@@ -394,13 +426,34 @@ export function ChatPage() {
         delete next[messageId];
         return next;
       });
+      setRunEnds((previous) => {
+        if (!(messageId in previous)) return previous;
+        const next = { ...previous };
+        delete next[messageId];
+        return next;
+      });
     });
 
     const offPart = onMessagePart(({ messageId, part }) => {
-      setLiveParts((previous) => ({
-        ...previous,
-        [messageId]: [...(previous[messageId] ?? []), part],
-      }));
+      const stamp = Date.now();
+      setLiveParts((previous) => {
+        const list = [...(previous[messageId] ?? [])];
+        if (part.type === "toolCall") {
+          list.push({ ...part, startedAt: stamp });
+        } else if (part.type === "toolResult") {
+          const index = list.findIndex(
+            (existing) =>
+              existing.type === "toolCall" &&
+              existing.id !== undefined &&
+              existing.id === part.id,
+          );
+          if (index >= 0) list[index] = { ...list[index], endedAt: stamp };
+          list.push({ ...part, endedAt: stamp });
+        } else {
+          list.push(part);
+        }
+        return { ...previous, [messageId]: list };
+      });
     });
 
     const offUsage = onUsage((event) => {
@@ -634,22 +687,113 @@ export function ChatPage() {
     );
   }
 
-  function toolCards(message: Message) {
-    const parts = mergeToolParts(
-      toolPartsFromMessage(message),
-      liveParts[message.id] ?? [],
+  function activityFor(message: Message) {
+    const thinking = [
+      thinkingFromMessage(message),
+      liveThinking[message.id] ?? "",
+    ]
+      .filter(Boolean)
+      .join("");
+    const pairs = pairToolParts(
+      mergeToolParts(toolPartsFromMessage(message), liveParts[message.id] ?? []),
     );
-    const pairs = pairToolParts(parts);
-    if (pairs.length === 0) return null;
+    return { thinking, pairs };
+  }
+
+  function renderAgentMessage(message: Message) {
+    const streaming = message.status === "streaming";
+    const hasText = message.content.trim() !== "";
+    const { thinking, pairs } = activityFor(message);
+    const hasRunningCall = pairs.some((pair) => !pair.result);
+    const thinkingLive = streaming && !hasText && !hasRunningCall;
+    const hasSteps = thinking.trim() !== "" || pairs.length > 0;
+
     return (
-      <div className="mt-2 space-y-1">
-        {pairs.map((pair, index) => (
-          <ToolCallCard
-            key={`${pair.call?.id ?? pair.result?.id ?? index}`}
-            call={pair.call}
-            result={pair.result}
-          />
-        ))}
+      <div key={message.id} className="group flex items-start gap-2">
+        <AgentAvatar
+          name={agentName(message.agentId)}
+          avatarPath={agentAvatar(message.agentId)}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-subtle">
+            <span className="font-medium text-ink-muted">
+              {agentName(message.agentId)}
+            </span>
+          </div>
+          <div className="space-y-2">
+            <RunActivity
+              thinking={thinking}
+              thinkingLive={thinkingLive}
+              pairs={pairs}
+              streaming={streaming}
+              startedAt={parseTimestamp(message.createdAt)}
+              endedAt={runEnds[message.id]}
+              hasText={hasText}
+              view={transcriptView.view}
+            />
+            {hasText && (
+              <Collapsible content={message.content}>
+                <Markdown content={message.content} />
+              </Collapsible>
+            )}
+            {streaming &&
+              (transcriptView.view !== "minimal" || !hasSteps) && (
+                <StreamingStatus
+                  thinking={thinking}
+                  pairs={pairs}
+                  streaming={streaming}
+                  startedAt={parseTimestamp(message.createdAt)}
+                  hasText={hasText}
+                />
+              )}
+            {message.error && (
+              <div className="text-[11px] text-danger">{message.error}</div>
+            )}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-subtle opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+            {streaming && (
+              <button
+                type="button"
+                aria-label={t("chat.stop")}
+                className="flex items-center gap-1 hover:text-ink"
+                onClick={() => void stop(message.id)}
+              >
+                <Square size={12} />
+                {t("chat.stop")}
+              </button>
+            )}
+            {(message.status === "error" || message.status === "stopped") &&
+              message.agentId && (
+                <button
+                  type="button"
+                  aria-label={t("chat.retry")}
+                  className="flex items-center gap-1 hover:text-ink"
+                  onClick={() => void retry(message.id)}
+                >
+                  <RotateCcw size={12} />
+                  {t("chat.retry")}
+                </button>
+              )}
+            <CopyButton text={message.content} />
+            {message.usage && (
+              <span className="text-[10px] text-ink-subtle">
+                {formatCompactNumber(message.usage.total, locale)} tokens ·{" "}
+                {formatCurrency(message.usage.cost, locale)}
+              </span>
+            )}
+            {message.status !== "streaming" && (
+              <button
+                type="button"
+                aria-label={t("chat.delete")}
+                className="flex items-center gap-1 hover:text-danger"
+                onClick={() => void remove(message.id)}
+              >
+                <Trash2 size={12} />
+                {t("common.delete")}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -707,6 +851,36 @@ export function ChatPage() {
               ))}
             </div>
           )}
+          <label
+            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+            title={
+              transcriptView.hasOverride
+                ? t("transcript.override")
+                : t("transcript.followWith", {
+                    view: t(`transcript.view.${transcriptView.globalView}`),
+                  })
+            }
+          >
+            <Eye size={12} className="shrink-0" />
+            <select
+              aria-label={t("transcript.label")}
+              className="cursor-pointer bg-transparent text-[11px] text-ink-muted outline-none"
+              value={transcriptView.hasOverride ? transcriptView.view : ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "") transcriptView.followGlobal();
+                else transcriptView.setView(value as TranscriptView);
+              }}
+            >
+              <option value="">{t("transcript.follow")}</option>
+              {TRANSCRIPT_VIEWS.map((option) => (
+                <option key={option} value={option}>
+                  {t(`transcript.view.${option}`)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={11} className="shrink-0 text-ink-subtle" />
+          </label>
           <button
             type="button"
             className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
@@ -746,7 +920,7 @@ export function ChatPage() {
         {messages.map((message) =>
           message.role === "user" ? (
             <div key={message.id} className="flex flex-col items-end gap-1">
-              <div className="max-w-[70%] rounded-lg bg-[var(--cd-chat-user-bg)] px-3 py-2 text-[13px] text-ink">
+              <div className="max-w-[min(640px,82%)] rounded-[14px_14px_4px_14px] bg-[var(--cd-chat-user-bg)] px-3.5 py-2 text-[14px] leading-[22px] text-ink">
                 <Collapsible content={message.content}>
                   <div className="whitespace-pre-wrap break-words">
                     {message.content}
@@ -796,84 +970,7 @@ export function ChatPage() {
               )}
             </div>
           ) : (
-            <div key={message.id} className="flex items-start gap-2">
-              <AgentAvatar
-                name={agentName(message.agentId)}
-                avatarPath={agentAvatar(message.agentId)}
-              />
-              <div className="min-w-0 max-w-[80%]">
-                <div className="mb-1 flex items-center gap-2 text-[11px] text-ink-subtle">
-                  <span className="font-medium text-ink-muted">
-                    {agentName(message.agentId)}
-                  </span>
-                  {message.status === "streaming" && (
-                    <span className="animate-pulse">{t("chat.typing")}</span>
-                  )}
-                </div>
-                <div className="rounded-lg bg-[var(--cd-chat-tool-detail-bg)] px-3 py-2 text-[13px] text-ink">
-                  <ThinkingBlock
-                    content={thinkingFromMessage(message)}
-                    live={liveThinking[message.id]}
-                  />
-                  <Collapsible content={message.content}>
-                    <Markdown content={message.content} />
-                  </Collapsible>
-                  {message.status === "streaming" && (
-                    <span className="ml-0.5 inline-block animate-pulse">▍</span>
-                  )}
-                  {message.error && (
-                    <div className="mt-1 text-[11px] text-danger">
-                      {message.error}
-                    </div>
-                  )}
-                  {toolCards(message)}
-                </div>
-                <div className="mt-1 flex items-center gap-2 text-[11px] text-ink-subtle">
-                  {message.status === "streaming" && (
-                    <button
-                      type="button"
-                      aria-label={t("chat.stop")}
-                      className="flex items-center gap-1 hover:text-ink"
-                      onClick={() => void stop(message.id)}
-                    >
-                      <Square size={12} />
-                      {t("chat.stop")}
-                    </button>
-                  )}
-                  {(message.status === "error" ||
-                    message.status === "stopped") &&
-                    message.agentId && (
-                      <button
-                        type="button"
-                        aria-label={t("chat.retry")}
-                        className="flex items-center gap-1 hover:text-ink"
-                        onClick={() => void retry(message.id)}
-                      >
-                        <RotateCcw size={12} />
-                        {t("chat.retry")}
-                      </button>
-                    )}
-                  <CopyButton text={message.content} />
-                  {message.usage && (
-                    <span className="text-[10px] text-ink-subtle">
-                      {formatCompactNumber(message.usage.total, locale)} tokens ·{" "}
-                      {formatCurrency(message.usage.cost, locale)}
-                    </span>
-                  )}
-                  {message.status !== "streaming" && (
-                    <button
-                      type="button"
-                      aria-label={t("chat.delete")}
-                      className="flex items-center gap-1 hover:text-danger"
-                      onClick={() => void remove(message.id)}
-                    >
-                      <Trash2 size={12} />
-                      {t("common.delete")}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+            renderAgentMessage(message)
           ),
         )}
       </div>
