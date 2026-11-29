@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lxqddd/ATeam/internal/media"
 	"github.com/lxqddd/ATeam/internal/store"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type AgentInput struct {
@@ -29,12 +31,32 @@ var validToolsLevels = map[string]bool{
 }
 
 type AgentService struct {
-	agents *store.AgentRepo
-	models *store.ProviderRepo
+	agents     *store.AgentRepo
+	models     *store.ProviderRepo
+	avatarsDir string
+	openImage  func() (string, error)
 }
 
-func NewAgentService(agents *store.AgentRepo, models *store.ProviderRepo) *AgentService {
-	return &AgentService{agents: agents, models: models}
+func NewAgentService(
+	agents *store.AgentRepo,
+	models *store.ProviderRepo,
+	avatarsDir string,
+) *AgentService {
+	return &AgentService{
+		agents: agents, models: models, avatarsDir: avatarsDir,
+		openImage: openAvatarFile,
+	}
+}
+
+func openAvatarFile() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", fmt.Errorf("file dialog is unavailable")
+	}
+	return app.Dialog.OpenFile().
+		AddFilter("Images", "*.png;*.jpg;*.jpeg;*.webp").
+		SetTitle("选择头像").
+		PromptForSingleSelection()
 }
 
 func (s *AgentService) ListAgents() ([]store.Agent, error) {
@@ -116,6 +138,50 @@ func (s *AgentService) SetAgentEnabled(id string, enabled bool) error {
 		return fmt.Errorf("system agent cannot be modified")
 	}
 	return s.agents.SetEnabled(id, enabled)
+}
+
+func (s *AgentService) PickAvatar(id string) (store.Agent, error) {
+	agent, err := s.agents.Get(id)
+	if err != nil {
+		return store.Agent{}, err
+	}
+	if agent.IsSystem {
+		return store.Agent{}, fmt.Errorf("system agent cannot be modified")
+	}
+	path, err := s.openImage()
+	if err != nil {
+		return store.Agent{}, err
+	}
+	if strings.TrimSpace(path) == "" {
+		return agent, nil
+	}
+	publicPath, err := media.SaveAvatar(s.avatarsDir, id, path)
+	if err != nil {
+		return store.Agent{}, err
+	}
+	agent.AvatarPath = publicPath
+	if err := s.agents.Update(agent); err != nil {
+		return store.Agent{}, err
+	}
+	return s.agents.Get(id)
+}
+
+func (s *AgentService) ClearAvatar(id string) (store.Agent, error) {
+	agent, err := s.agents.Get(id)
+	if err != nil {
+		return store.Agent{}, err
+	}
+	if agent.IsSystem {
+		return store.Agent{}, fmt.Errorf("system agent cannot be modified")
+	}
+	if err := media.DeleteAvatar(s.avatarsDir, id); err != nil {
+		return store.Agent{}, err
+	}
+	agent.AvatarPath = ""
+	if err := s.agents.Update(agent); err != nil {
+		return store.Agent{}, err
+	}
+	return s.agents.Get(id)
 }
 
 func (s *AgentService) fromInput(id string, input AgentInput) (store.Agent, error) {

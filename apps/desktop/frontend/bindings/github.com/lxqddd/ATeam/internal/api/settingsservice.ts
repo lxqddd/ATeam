@@ -13,10 +13,6 @@ export function GetSettings(): $CancellablePromise<$models.Settings> {
     return $Call.ByID(3359484104);
 }
 
-/**
- * SetLeadModel stores the global lead model. M0 only persists the value;
- * M1 adds model existence and enabled checks once the models table is populated.
- */
 export function SetLeadModel(modelID: string): $CancellablePromise<void> {
     return $Call.ByID(3447616264, modelID);
 }

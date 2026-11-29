@@ -2,6 +2,10 @@ package api
 
 import (
 	"database/sql"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +25,7 @@ func newTestAgentService(t *testing.T) (*AgentService, *store.AgentRepo, *store.
 	}
 	agents := store.NewAgentRepo(db)
 	providers := store.NewProviderRepo(db)
-	return NewAgentService(agents, providers), agents, providers, db
+	return NewAgentService(agents, providers, t.TempDir()), agents, providers, db
 }
 
 func createAgentTestModel(t *testing.T, repo *store.ProviderRepo) (store.Provider, store.Model) {
@@ -104,6 +108,57 @@ func TestAgentServiceLifecycle(t *testing.T) {
 	}
 	if _, err := svc.GetAgent(agent.ID); err == nil {
 		t.Fatal("expected deleted agent to be missing")
+	}
+}
+
+func TestAgentAvatarPickAndClear(t *testing.T) {
+	svc, _, _, _ := newTestAgentService(t)
+	agent, err := svc.CreateAgent(AgentInput{Name: "avatar", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	source := filepath.Join(t.TempDir(), "avatar.png")
+	img := image.NewRGBA(image.Rect(0, 0, 300, 200))
+	for y := 0; y < 200; y++ {
+		for x := 0; x < 300; x++ {
+			img.Set(x, y, color.RGBA{R: 200, G: 100, B: 50, A: 255})
+		}
+	}
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	svc.openImage = func() (string, error) { return source, nil }
+	updated, err := svc.PickAvatar(agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(updated.AvatarPath, "/media/avatars/") {
+		t.Fatalf("unexpected avatar path: %s", updated.AvatarPath)
+	}
+	avatarFile := filepath.Join(svc.avatarsDir, filepath.Base(updated.AvatarPath))
+	if _, err := os.Stat(avatarFile); err != nil {
+		t.Fatalf("avatar file missing: %v", err)
+	}
+
+	cleared, err := svc.ClearAvatar(agent.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.AvatarPath != "" {
+		t.Fatalf("avatar path was not cleared: %s", cleared.AvatarPath)
+	}
+	if _, err := os.Stat(avatarFile); !os.IsNotExist(err) {
+		t.Fatalf("avatar file was not deleted: %v", err)
 	}
 }
 

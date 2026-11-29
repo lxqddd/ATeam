@@ -13,6 +13,10 @@ import * as store$0 from "../store/models.js";
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
 
+export function ClearAvatar(id: string): $CancellablePromise<store$0.Agent> {
+    return $Call.ByID(3868075379, id);
+}
+
 export function CreateAgent(input: $models.AgentInput): $CancellablePromise<store$0.Agent> {
     return $Call.ByID(412584990, input);
 }
@@ -31,6 +35,10 @@ export function GetAgent(id: string): $CancellablePromise<store$0.Agent> {
 
 export function ListAgents(): $CancellablePromise<store$0.Agent[] | null> {
     return $Call.ByID(4029768747);
+}
+
+export function PickAvatar(id: string): $CancellablePromise<store$0.Agent> {
+    return $Call.ByID(408798801, id);
 }
 
 export function SetAgentEnabled(id: string, enabled: boolean): $CancellablePromise<void> {

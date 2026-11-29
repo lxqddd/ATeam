@@ -58,7 +58,7 @@ func main() {
 		log.Fatal(err)
 	}
 	logger.Info("pi models config ready")
-	agentService := api.NewAgentService(store.NewAgentRepo(db), providerRepo)
+	agentService := api.NewAgentService(store.NewAgentRepo(db), providerRepo, dirs.Avatars)
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
