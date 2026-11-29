@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   FlaskConical,
@@ -72,6 +73,9 @@ export function ProviderCard({
 }) {
   const { t } = useI18n();
   const status = provider.lastTestStatus ?? "";
+  const [selectedModelID, setSelectedModelID] = useState("");
+  const selectedModel =
+    models.find((model) => model.id === selectedModelID) ?? models[0];
 
   return (
     <section className="rounded-xl border border-line bg-surface p-4">
@@ -151,48 +155,78 @@ export function ProviderCard({
         </div>
       )}
 
-      <div className="mt-3 divide-y divide-line-subtle rounded-lg border border-line-subtle">
+      <div className="mt-3 rounded-lg border border-line-subtle p-3">
         {models.length === 0 ? (
-          <div className="p-3 text-[12px] text-ink-subtle">
+          <div className="text-[12px] text-ink-subtle">
             {t("models.card.noModels")}
           </div>
         ) : (
-          models.map((model) => (
-            <div
-              key={model.id}
-              className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[12px]"
-            >
-              <div className="min-w-0">
-                <span className="font-mono text-ink">{model.modelKey}</span>
-                <span className="ml-2 text-ink-muted">{model.displayName}</span>
-                <span className="ml-2 text-ink-subtle">
-                  {model.contextWindow} ctx · {model.maxTokens} max
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor={`model-${provider.id}`}
+                className="text-[12px] text-ink-muted"
+              >
+                {t("models.card.model")}
+              </label>
+              <select
+                id={`model-${provider.id}`}
+                aria-label={t("models.card.selectModel")}
+                className="min-w-0 flex-1 rounded-md border border-line bg-canvas px-2 py-1.5 text-[12px] text-ink"
+                value={selectedModel?.id ?? ""}
+                onChange={(event) => setSelectedModelID(event.target.value)}
+              >
+                {models.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.displayName || model.modelKey}
+                    {model.enabled ? "" : ` (${t("common.disabled")})`}
+                  </option>
+                ))}
+              </select>
+              {selectedModel && (
+                <>
+                  <button
+                    type="button"
+                    className="text-[11px] text-ink-muted hover:text-ink"
+                    onClick={() => onToggleModel(selectedModel)}
+                  >
+                    {selectedModel.enabled
+                      ? t("common.disable")
+                      : t("common.enable")}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("models.card.deleteModel", {
+                      key: selectedModel.modelKey,
+                    })}
+                    className="text-[11px] text-ink-subtle hover:text-danger"
+                    onClick={() => onDeleteModel(selectedModel)}
+                  >
+                    {t("common.delete")}
+                  </button>
+                </>
+              )}
+            </div>
+            {selectedModel && (
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-ink-subtle">
+                <span className="font-mono text-ink-muted">
+                  {selectedModel.modelKey}
                 </span>
-                {!model.enabled && (
-                  <span className="ml-2 text-[11px] text-[var(--cd-color-warning)]">
+                <span>
+                  {selectedModel.contextWindow} ctx · {selectedModel.maxTokens}{" "}
+                  max
+                </span>
+                {selectedModel.reasoning && (
+                  <span>{t("models.modelDialog.reasoning")}</span>
+                )}
+                {!selectedModel.enabled && (
+                  <span className="text-[var(--cd-color-warning)]">
                     {t("common.disabled")}
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  className="text-[11px] text-ink-muted hover:text-ink"
-                  onClick={() => onToggleModel(model)}
-                >
-                  {model.enabled ? t("common.disable") : t("common.enable")}
-                </button>
-                <button
-                  type="button"
-                  aria-label={t("models.card.deleteModel", { key: model.modelKey })}
-                  className="text-[11px] text-ink-subtle hover:text-danger"
-                  onClick={() => onDeleteModel(model)}
-                >
-                  {t("common.delete")}
-                </button>
-              </div>
-            </div>
-          ))
+            )}
+          </>
         )}
       </div>
     </section>

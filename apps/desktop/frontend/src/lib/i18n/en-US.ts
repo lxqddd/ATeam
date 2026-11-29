@@ -148,6 +148,8 @@ export const enUS: Dictionary = {
   "models.card.preset": "Preset",
   "models.card.custom": "Custom",
   "models.card.models": "{{count}} models",
+  "models.card.model": "Model",
+  "models.card.selectModel": "Select a model",
   "models.card.testOk": "Last test passed ({{model}})",
   "models.card.testFailed": "Last test failed",
   "models.card.untested": "Not tested",

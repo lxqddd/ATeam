@@ -148,6 +148,8 @@ export const zhCN: Dictionary = {
   "models.card.preset": "预设",
   "models.card.custom": "自定义",
   "models.card.models": "模型 {{count}}",
+  "models.card.model": "模型",
+  "models.card.selectModel": "选择模型",
   "models.card.testOk": "最近测试通过（{{model}}）",
   "models.card.testFailed": "最近测试失败",
   "models.card.untested": "未测试",
