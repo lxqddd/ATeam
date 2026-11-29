@@ -2,7 +2,6 @@ package api
 
 import (
 	"archive/zip"
-	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -64,18 +63,11 @@ func openWithSystem(path string) error {
 }
 
 func readPiVersion() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, piBinaryPath(), "--version")
-	output, err := command.Output()
-	if err != nil {
+	version, err := PiVersion()
+	if err != nil || version == "" {
 		return "unavailable"
 	}
-	value := strings.TrimSpace(string(output))
-	if value == "" {
-		return "unknown"
-	}
-	return value
+	return version
 }
 
 func (s *DataService) OpenDataDir() error {

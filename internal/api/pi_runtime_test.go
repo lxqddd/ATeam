@@ -12,6 +12,7 @@ import (
 )
 
 func TestPiRuntimeBuildSpec(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", "/tmp/fake-pi")
 	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +121,17 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	}
 	if !strings.Contains(leadArgs, "主 Agent") {
 		t.Fatalf("lead prompt missing: %s", leadArgs)
+	}
+}
+
+func TestResolvePiBinaryPrefersEnv(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", "/opt/custom/pi")
+	bin, err := ResolvePiBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bin != "/opt/custom/pi" {
+		t.Fatalf("bin = %q", bin)
 	}
 }
 

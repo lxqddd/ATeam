@@ -3,9 +3,6 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -16,14 +13,7 @@ import (
 )
 
 func piBinary() (string, error) {
-	if bin := os.Getenv("ATEAM_PI_BIN"); bin != "" {
-		return bin, nil
-	}
-	bin, err := exec.LookPath("pi")
-	if err != nil {
-		return "", fmt.Errorf("pi runtime not found; set ATEAM_PI_BIN")
-	}
-	return bin, nil
+	return ResolvePiBinary()
 }
 
 func startPi(

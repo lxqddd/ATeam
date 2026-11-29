@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"os"
 	"path/filepath"
 
 	"github.com/lxqddd/ATeam/internal/agent"
@@ -31,6 +32,15 @@ func main() {
 	}
 	defer closeLog()
 	logger.Info("starting ATeam", "dataDir", dirs.Root)
+
+	if os.Getenv("ATEAM_CHECK_PI") == "1" {
+		version, err := api.PiVersion()
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(version)
+		return
+	}
 
 	var wailsApp *application.App
 	wailsApp = application.New(application.Options{

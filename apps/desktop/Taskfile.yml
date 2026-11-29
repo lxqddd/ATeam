@@ -5,6 +5,21 @@ vars:
   BIN_DIR: "bin"
   PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "pnpm"}}'
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  PI_VERSION: '{{.PI_VERSION | default "1.7.0"}}'
+  PI_PLATFORM:
+    sh: |
+      os=$(uname -s | tr '[:upper:]' '[:lower:]')
+      case "$os" in
+        darwin) os=darwin ;;
+        linux) os=linux ;;
+        mingw*|msys*|cygwin*) os=windows ;;
+      esac
+      arch=$(uname -m)
+      case "$arch" in
+        x86_64|amd64) arch=x64 ;;
+        arm64|aarch64) arch=arm64 ;;
+      esac
+      echo "$os-$arch"
   # Target OS for build/package/run. Defaults to the host OS, and is overridden
   # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
   # tasks below dispatch to the matching platform Taskfile via this variable.
@@ -19,6 +34,53 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  pi:fetch:
+    summary: Downloads the pinned pi standalone runtime for this platform
+    platforms: [darwin, linux]
+    cmds:
+      - |
+        set -e
+        version="{{.PI_VERSION}}"
+        platform="{{.PI_PLATFORM}}"
+        dest="build/pi-runtime/$platform"
+        if [ -x "$dest/pi/pi" ] && "$dest/pi/pi" --version 2>/dev/null | grep -qx "$version"; then
+          echo "pi $version ($platform) already present"
+          exit 0
+        fi
+        archive="pi-$platform.tar.gz"
+        base="https://github.com/earendil-works/pi/releases/download/v$version"
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        if command -v gh >/dev/null 2>&1 && \
+          gh release download "v$version" --repo earendil-works/pi \
+            --pattern "$archive" --pattern SHA256SUMS --dir "$tmp" --clobber; then
+          :
+        else
+          curl --http1.1 -fsSL "$base/$archive" -o "$tmp/$archive"
+          curl --http1.1 -fsSL "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
+        fi
+        (cd "$tmp" && grep " $archive$" SHA256SUMS | shasum -a 256 -c -)
+        tar -xzf "$tmp/$archive" -C "$tmp"
+        rm -rf "$dest"
+        mkdir -p "$dest"
+        cp -R "$tmp/pi" "$dest/pi"
+        "$dest/pi/pi" --version
+
+  pi:smoke:
+    summary: Starts the fetched pi runtime in RPC mode and reads its state
+    platforms: [darwin, linux]
+    deps:
+      - task: pi:fetch
+    cmds:
+      - |
+        set -e
+        runtime="build/pi-runtime/{{.PI_PLATFORM}}"
+        printf '{"id":"1","type":"get_state"}\n' | \
+          PI_OFFLINE=1 PI_TELEMETRY=0 "$runtime/pi/pi" \
+          --mode rpc --no-session --no-tools --agent-dir /tmp/ateam-pi-smoke \
+          | grep -q '"success":true'
+        echo "pi RPC smoke test passed"
+
   build:
     summary: Builds the application
     cmds:

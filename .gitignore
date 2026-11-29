@@ -4,6 +4,7 @@
 /bin
 /desktop
 apps/desktop/bin
+apps/desktop/build/pi-runtime
 node_modules
 **/node_modules
 **/dist
