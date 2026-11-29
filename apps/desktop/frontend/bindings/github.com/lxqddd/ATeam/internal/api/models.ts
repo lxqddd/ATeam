@@ -64,3 +64,8 @@ export interface Settings {
     "dataDir": string;
     "version": string;
 }
+
+export interface TeamInput {
+    "name": string;
+    "memberIds": string[] | null;
+}

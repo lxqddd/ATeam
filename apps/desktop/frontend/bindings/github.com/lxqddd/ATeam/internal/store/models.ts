@@ -47,3 +47,12 @@ export interface Provider {
     "createdAt": string;
     "updatedAt": string;
 }
+
+export interface Team {
+    "id": string;
+    "name": string;
+    "memberIds": string[] | null;
+    "isSystem": boolean;
+    "createdAt": string;
+    "updatedAt": string;
+}

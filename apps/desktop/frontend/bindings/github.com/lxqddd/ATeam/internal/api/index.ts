@@ -5,11 +5,13 @@ import * as AgentService from "./agentservice.js";
 import * as ChatService from "./chatservice.js";
 import * as ProviderService from "./providerservice.js";
 import * as SettingsService from "./settingsservice.js";
+import * as TeamService from "./teamservice.js";
 export {
     AgentService,
     ChatService,
     ProviderService,
-    SettingsService
+    SettingsService,
+    TeamService
 };
 
 export type {
@@ -18,5 +20,6 @@ export type {
     ModelInput,
     ProviderInput,
     ProviderTestResult,
-    Settings
+    Settings,
+    TeamInput
 } from "./models.js";

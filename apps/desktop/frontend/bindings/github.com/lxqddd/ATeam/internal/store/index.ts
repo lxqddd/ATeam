@@ -4,5 +4,6 @@
 export type {
     Agent,
     Model,
-    Provider
+    Provider,
+    Team
 } from "./models.js";

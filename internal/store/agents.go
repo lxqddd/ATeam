@@ -35,6 +35,12 @@ func (r *AgentRepo) Create(agent Agent) (Agent, error) {
 	if agent.ID == "" {
 		agent.ID = uuid.NewString()
 	}
+	if agent.ThinkingLevel == "" {
+		agent.ThinkingLevel = "off"
+	}
+	if agent.ToolsLevel == "" {
+		agent.ToolsLevel = "none"
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	agent.CreatedAt = now
 	agent.UpdatedAt = now
