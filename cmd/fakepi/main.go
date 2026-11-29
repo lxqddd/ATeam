@@ -32,11 +32,12 @@ func main() {
 			respond(enc, cmd, true, "")
 			emit(enc, map[string]any{"type": "agent_settled"})
 		case "get_state":
-			respond(enc, cmd, true, "")
 			emit(enc, map[string]any{
-				"type": "response",
-				"id":   cmd.ID,
-				"data": map[string]any{"isStreaming": false},
+				"type":    "response",
+				"id":      cmd.ID,
+				"command": "get_state",
+				"success": true,
+				"data":    map[string]any{"isStreaming": false},
 			})
 		default:
 			respond(enc, cmd, false, "unsupported command")

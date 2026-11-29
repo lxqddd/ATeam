@@ -65,11 +65,21 @@ func (c *Client) Events() <-chan wireEvent {
 }
 
 func (c *Client) Prompt(ctx context.Context, text string) error {
-	return c.request(ctx, Command{Type: "prompt", Message: text})
+	_, err := c.request(ctx, Command{Type: "prompt", Message: text})
+	return err
 }
 
 func (c *Client) Abort(ctx context.Context) error {
-	return c.request(ctx, Command{Type: "abort"})
+	_, err := c.request(ctx, Command{Type: "abort"})
+	return err
+}
+
+func (c *Client) Call(ctx context.Context, command Command) (json.RawMessage, error) {
+	response, err := c.request(ctx, command)
+	if err != nil {
+		return nil, err
+	}
+	return response.Data, nil
 }
 
 func (c *Client) Close() error {
@@ -83,7 +93,7 @@ func (c *Client) Close() error {
 	return c.err
 }
 
-func (c *Client) request(ctx context.Context, command Command) error {
+func (c *Client) request(ctx context.Context, command Command) (Response, error) {
 	command.ID = uuid.NewString()
 	response := make(chan Response, 1)
 	c.mu.Lock()
@@ -97,28 +107,28 @@ func (c *Client) request(ctx context.Context, command Command) error {
 
 	payload, err := json.Marshal(command)
 	if err != nil {
-		return err
+		return Response{}, err
 	}
 	c.writeMu.Lock()
 	_, err = c.stdin.Write(append(payload, '\n'))
 	c.writeMu.Unlock()
 	if err != nil {
-		return err
+		return Response{}, err
 	}
 
 	select {
 	case resp := <-response:
 		if !resp.Success {
-			return fmt.Errorf("%s rejected: %s", command.Type, resp.Error)
+			return Response{}, fmt.Errorf("%s rejected: %s", command.Type, resp.Error)
 		}
-		return nil
+		return resp, nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return Response{}, ctx.Err()
 	case <-c.done:
 		if c.err != nil {
-			return c.err
+			return Response{}, c.err
 		}
-		return errors.New("pi process exited")
+		return Response{}, errors.New("pi process exited")
 	}
 }
 

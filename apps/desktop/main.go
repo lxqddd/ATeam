@@ -13,7 +13,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/media"
 	"github.com/lxqddd/ATeam/internal/pihost"
-	"github.com/lxqddd/ATeam/internal/providers"
+	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -51,30 +51,15 @@ func main() {
 	}
 
 	providerRepo := store.NewProviderRepo(db)
-	providerRows, err := providerRepo.ListProviders()
-	if err != nil {
+	settingsRepo := store.NewSettingsRepo(db)
+	secrets := secret.NewStore(filepath.Join(dirs.Root, "secrets.json"))
+	providerService := api.NewProviderService(providerRepo, settingsRepo, secrets, dirs.Pi)
+	if err := providerService.RefreshModelsConfig(); err != nil {
 		log.Fatal(err)
 	}
-	modelsByProvider := map[string][]store.Model{}
-	for _, provider := range providerRows {
-		models, err := providerRepo.ListModels(provider.ID)
-		if err != nil {
-			log.Fatal(err)
-		}
-		modelsByProvider[provider.ID] = models
-	}
-	modelsFile, err := providers.BuildModelsFile(providerRows, modelsByProvider)
-	if err != nil {
-		log.Fatal(err)
-	}
-	if err := providers.WriteModelsJSON(
-		filepath.Join(dirs.Pi, "models.json"), modelsFile,
-	); err != nil {
-		log.Fatal(err)
-	}
-	logger.Info("pi models config ready", "providers", len(modelsFile.Providers))
+	logger.Info("pi models config ready")
 
-	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
+	settings := api.NewSettingsService(settingsRepo, dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
@@ -98,6 +83,7 @@ func main() {
 		LogLevel:    slog.LevelWarn,
 		Services: []application.Service{
 			application.NewService(settings),
+			application.NewService(providerService),
 			application.NewService(chat),
 			application.NewServiceWithOptions(avatars, application.ServiceOptions{
 				Route: "/media/avatars",

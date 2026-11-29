@@ -17,11 +17,12 @@ type Command struct {
 }
 
 type Response struct {
-	Type    string `json:"type"`
-	ID      string `json:"id"`
-	Command string `json:"command"`
-	Success bool   `json:"success"`
-	Error   string `json:"error"`
+	Type    string          `json:"type"`
+	ID      string          `json:"id"`
+	Command string          `json:"command"`
+	Success bool            `json:"success"`
+	Error   string          `json:"error"`
+	Data    json.RawMessage `json:"data"`
 }
 
 type envelope struct {

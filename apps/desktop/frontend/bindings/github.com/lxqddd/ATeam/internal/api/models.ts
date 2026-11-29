@@ -12,6 +12,26 @@ export interface Message {
     "createdAt": string;
 }
 
+export interface ProviderInput {
+    "kind": string;
+    "presetKey": string;
+    "providerKey": string;
+    "name": string;
+    "baseUrl": string;
+    "apiType": string;
+    "envVar": string;
+    "compatJson": string;
+    "enabled": boolean;
+}
+
+export interface ProviderTestResult {
+    "success": boolean;
+    "latencyMs": number;
+    "model": string;
+    "reply"?: string;
+    "error"?: string;
+}
+
 export interface Settings {
     "theme": string;
     "locale": string;

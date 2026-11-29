@@ -80,6 +80,26 @@ func TestAbort(t *testing.T) {
 	}
 }
 
+func TestCallReturnsData(t *testing.T) {
+	client := startFake(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	data, err := client.Call(ctx, Command{Type: "get_state"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		IsStreaming bool `json:"isStreaming"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.IsStreaming {
+		t.Fatal("unexpected streaming state")
+	}
+}
+
 func TestReadLineHandlesCRLF(t *testing.T) {
 	line, err := readLine(bufio.NewReader(strings.NewReader("{\"a\":1}\r\n")))
 	if err != nil {
