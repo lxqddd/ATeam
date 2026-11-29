@@ -13,6 +13,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/media"
 	"github.com/lxqddd/ATeam/internal/pihost"
+	"github.com/lxqddd/ATeam/internal/providers"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -48,6 +49,30 @@ func main() {
 	} else if count > 0 {
 		logger.Info("marked interrupted messages", "count", count)
 	}
+
+	providerRepo := store.NewProviderRepo(db)
+	providerRows, err := providerRepo.ListProviders()
+	if err != nil {
+		log.Fatal(err)
+	}
+	modelsByProvider := map[string][]store.Model{}
+	for _, provider := range providerRows {
+		models, err := providerRepo.ListModels(provider.ID)
+		if err != nil {
+			log.Fatal(err)
+		}
+		modelsByProvider[provider.ID] = models
+	}
+	modelsFile, err := providers.BuildModelsFile(providerRows, modelsByProvider)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := providers.WriteModelsJSON(
+		filepath.Join(dirs.Pi, "models.json"), modelsFile,
+	); err != nil {
+		log.Fatal(err)
+	}
+	logger.Info("pi models config ready", "providers", len(modelsFile.Providers))
 
 	settings := api.NewSettingsService(store.NewSettingsRepo(db), dirs.Root)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
