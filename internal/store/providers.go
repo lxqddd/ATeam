@@ -26,6 +26,13 @@ type Provider struct {
 	UpdatedAt      string `json:"updatedAt"`
 }
 
+const (
+	// ModelSourceFetch marks models that came from provider introspection.
+	ModelSourceFetch = "fetch"
+	// ModelSourceManual marks models the user configured by hand.
+	ModelSourceManual = "manual"
+)
+
 type Model struct {
 	ID              string `json:"id"`
 	ProviderID      string `json:"providerId"`
@@ -37,6 +44,7 @@ type Model struct {
 	InputModalities string `json:"inputModalities"`
 	CostJSON        string `json:"costJson"`
 	Enabled         bool   `json:"enabled"`
+	Source          string `json:"source"`
 }
 
 type ProviderRepo struct {
@@ -155,11 +163,14 @@ func (r *ProviderRepo) UpsertModel(model Model) (Model, error) {
 	if model.MaxTokens == 0 {
 		model.MaxTokens = 16384
 	}
+	if model.Source == "" {
+		model.Source = ModelSourceFetch
+	}
 	_, err := r.db.Exec(
 		`INSERT INTO models (
 			id, provider_id, model_key, display_name, context_window, max_tokens,
-			reasoning, input_modalities, cost_json, enabled
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			reasoning, input_modalities, cost_json, enabled, source
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(provider_id, model_key) DO UPDATE SET
 			display_name=excluded.display_name,
 			context_window=excluded.context_window,
@@ -167,10 +178,12 @@ func (r *ProviderRepo) UpsertModel(model Model) (Model, error) {
 			reasoning=excluded.reasoning,
 			input_modalities=excluded.input_modalities,
 			cost_json=excluded.cost_json,
-			enabled=excluded.enabled`,
+			enabled=excluded.enabled,
+			source=excluded.source`,
 		model.ID, model.ProviderID, model.ModelKey, model.DisplayName,
 		model.ContextWindow, model.MaxTokens, boolInt(model.Reasoning),
 		model.InputModalities, model.CostJSON, boolInt(model.Enabled),
+		model.Source,
 	)
 	if err != nil {
 		return Model{}, err
@@ -181,7 +194,7 @@ func (r *ProviderRepo) UpsertModel(model Model) (Model, error) {
 func (r *ProviderRepo) modelByKey(providerID, modelKey string) (Model, error) {
 	row := r.db.QueryRow(
 		`SELECT id, provider_id, model_key, display_name, context_window,
-		        max_tokens, reasoning, input_modalities, cost_json, enabled
+		        max_tokens, reasoning, input_modalities, cost_json, enabled, source
 		 FROM models WHERE provider_id=? AND model_key=?`,
 		providerID, modelKey,
 	)
@@ -191,7 +204,7 @@ func (r *ProviderRepo) modelByKey(providerID, modelKey string) (Model, error) {
 func (r *ProviderRepo) ListModels(providerID string) ([]Model, error) {
 	rows, err := r.db.Query(
 		`SELECT id, provider_id, model_key, display_name, context_window,
-		        max_tokens, reasoning, input_modalities, cost_json, enabled
+		        max_tokens, reasoning, input_modalities, cost_json, enabled, source
 		 FROM models WHERE provider_id=? ORDER BY display_name ASC, model_key ASC`,
 		providerID,
 	)
@@ -219,28 +232,33 @@ func (r *ProviderRepo) DeleteModel(id string) error {
 func (r *ProviderRepo) GetModel(id string) (Model, error) {
 	row := r.db.QueryRow(
 		`SELECT id, provider_id, model_key, display_name, context_window,
-		        max_tokens, reasoning, input_modalities, cost_json, enabled
+		        max_tokens, reasoning, input_modalities, cost_json, enabled, source
 		 FROM models WHERE id=?`,
 		id,
 	)
 	return scanModel(row)
 }
 
-func (r *ProviderRepo) DisableMissingModels(providerID string, keepKeys []string) error {
+func (r *ProviderRepo) DisableMissingFetchedModels(providerID string, keepKeys []string) error {
+	// Manual rows are user-defined; a provider catalog that omits them must not
+	// switch them off.
 	if len(keepKeys) == 0 {
-		_, err := r.db.Exec(`UPDATE models SET enabled=0 WHERE provider_id=?`, providerID)
+		_, err := r.db.Exec(
+			`UPDATE models SET enabled=0 WHERE provider_id=? AND source=?`,
+			providerID, ModelSourceFetch,
+		)
 		return err
 	}
 	placeholders := make([]string, len(keepKeys))
-	args := make([]any, 0, len(keepKeys)+1)
-	args = append(args, providerID)
+	args := make([]any, 0, len(keepKeys)+2)
+	args = append(args, providerID, ModelSourceFetch)
 	for i, key := range keepKeys {
 		placeholders[i] = "?"
 		args = append(args, key)
 	}
 	_, err := r.db.Exec(
 		`UPDATE models SET enabled=0
-		 WHERE provider_id=? AND model_key NOT IN (`+strings.Join(placeholders, ",")+`)`,
+		 WHERE provider_id=? AND source=? AND model_key NOT IN (`+strings.Join(placeholders, ",")+`)`,
 		args...,
 	)
 	return err
@@ -329,7 +347,7 @@ func scanModel(scanner interface{ Scan(...any) error }) (Model, error) {
 	err := scanner.Scan(
 		&model.ID, &model.ProviderID, &model.ModelKey, &model.DisplayName,
 		&model.ContextWindow, &model.MaxTokens, &reasoning,
-		&model.InputModalities, &model.CostJSON, &enabled,
+		&model.InputModalities, &model.CostJSON, &enabled, &model.Source,
 	)
 	model.Reasoning = reasoning != 0
 	model.Enabled = enabled != 0

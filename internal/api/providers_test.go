@@ -214,6 +214,237 @@ func TestFetchModelsMergesAndDisablesMissing(t *testing.T) {
 	}
 }
 
+func modelByKey(t *testing.T, models []store.Model, key string) store.Model {
+	t.Helper()
+	for _, model := range models {
+		if model.ModelKey == key {
+			return model
+		}
+	}
+	t.Fatalf("model %q not found in %#v", key, models)
+	return store.Model{}
+}
+
+func TestFetchModelsKeepsDisabledModelsDisabled(t *testing.T) {
+	svc, repo, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("bailian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog := []ModelInfo{
+		{ID: "qwen-max", Name: "Qwen Max", ContextWindow: 131072, MaxTokens: 8192, Input: []string{"text"}},
+		{ID: "qwen-plus", Name: "Qwen Plus", ContextWindow: 131072, MaxTokens: 8192, Input: []string{"text"}},
+	}
+	svc.fetchFn = func(
+		context.Context, store.Provider, map[string]string, string,
+	) ([]ModelInfo, error) {
+		return catalog, nil
+	}
+	models, err := svc.FetchModels(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plus := modelByKey(t, models, "qwen-plus")
+	if err := repo.SetModelEnabled(plus.ID, false); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.FetchModels(provider.ID); err != nil {
+		t.Fatal(err)
+	}
+	models, err = repo.ListModels(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if modelByKey(t, models, "qwen-plus").Enabled {
+		t.Fatal("fetch re-enabled a disabled model")
+	}
+	if !modelByKey(t, models, "qwen-max").Enabled {
+		t.Fatal("fetch disabled an enabled model")
+	}
+}
+
+func TestFetchModelsPreservesManualOverrides(t *testing.T) {
+	svc, repo, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("bailian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.fetchFn = func(
+		context.Context, store.Provider, map[string]string, string,
+	) ([]ModelInfo, error) {
+		return []ModelInfo{{
+			ID: "qwen-max", Name: "Qwen Max", ContextWindow: 131072,
+			MaxTokens: 8192, Input: []string{"text"},
+			Cost: json.RawMessage(`{"input":2}`),
+		}}, nil
+	}
+	if _, err := svc.FetchModels(provider.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := svc.SaveModel(ModelInput{
+		ProviderID: provider.ID, ModelKey: "qwen-max", DisplayName: "My Qwen",
+		ContextWindow: 64000, MaxTokens: 4096, Reasoning: true,
+		InputModalities: []string{"text", "image"}, CostJSON: `{"input":1}`,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Source != store.ModelSourceManual {
+		t.Fatalf("manual save source = %q, want %q", saved.Source, store.ModelSourceManual)
+	}
+
+	svc.fetchFn = func(
+		context.Context, store.Provider, map[string]string, string,
+	) ([]ModelInfo, error) {
+		return []ModelInfo{{
+			ID: "qwen-max", Name: "Qwen Max 2", ContextWindow: 200000,
+			MaxTokens: 16384, Input: []string{"text"},
+			Cost: json.RawMessage(`{"input":2}`),
+		}}, nil
+	}
+	if _, err := svc.FetchModels(provider.ID); err != nil {
+		t.Fatal(err)
+	}
+	models, err := repo.ListModels(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := modelByKey(t, models, "qwen-max")
+	if model.DisplayName != "My Qwen" || model.ContextWindow != 64000 ||
+		model.MaxTokens != 4096 {
+		t.Fatalf("manual overrides were overwritten: %#v", model)
+	}
+	if !model.Enabled {
+		t.Fatal("manual model was disabled by a fetch")
+	}
+}
+
+func TestFetchModelsAddsNewModelsEnabled(t *testing.T) {
+	svc, _, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("bailian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.fetchFn = func(
+		context.Context, store.Provider, map[string]string, string,
+	) ([]ModelInfo, error) {
+		return []ModelInfo{
+			{ID: "qwen-max", Name: "Qwen Max", Input: []string{"text"}},
+			{ID: "qwen-plus", Name: "Qwen Plus", Input: []string{"text"}},
+		}, nil
+	}
+	models, err := svc.FetchModels(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(models) != 2 {
+		t.Fatalf("unexpected models: %#v", models)
+	}
+	for _, model := range models {
+		if !model.Enabled {
+			t.Fatalf("new model %s is not enabled", model.ModelKey)
+		}
+		if model.Source != store.ModelSourceFetch {
+			t.Fatalf("model %s source = %q, want %q", model.ModelKey, model.Source, store.ModelSourceFetch)
+		}
+	}
+}
+
+func TestFetchModelsKeepsManualModelsNotInCatalog(t *testing.T) {
+	svc, repo, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("bailian")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveModel(ModelInput{
+		ProviderID: provider.ID, ModelKey: "local-only", DisplayName: "Local",
+		ContextWindow: 32000, MaxTokens: 4096,
+		InputModalities: []string{"text"}, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc.fetchFn = func(
+		context.Context, store.Provider, map[string]string, string,
+	) ([]ModelInfo, error) {
+		return []ModelInfo{{ID: "qwen-max", Name: "Qwen Max", Input: []string{"text"}}}, nil
+	}
+	if _, err := svc.FetchModels(provider.ID); err != nil {
+		t.Fatal(err)
+	}
+	models, err := repo.ListModels(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !modelByKey(t, models, "local-only").Enabled {
+		t.Fatal("manual model was disabled because the catalog omitted it")
+	}
+}
+
+func TestMergeFetchedModel(t *testing.T) {
+	t.Run("new model joins enabled with id fallbacks", func(t *testing.T) {
+		model := mergeFetchedModel("p1", nil, ModelInfo{ID: "m1"})
+		if model.ModelKey != "m1" || model.DisplayName != "m1" || !model.Enabled ||
+			model.Source != store.ModelSourceFetch {
+			t.Fatalf("unexpected merge: %#v", model)
+		}
+	})
+
+	t.Run("fetched row refreshes catalog and keeps enabled", func(t *testing.T) {
+		existing := store.Model{
+			ID: "row", ProviderID: "p1", ModelKey: "m1", DisplayName: "Old",
+			ContextWindow: 8000, MaxTokens: 1000, Enabled: false,
+			InputModalities: `["text"]`, CostJSON: `{"input":1}`,
+			Source: store.ModelSourceFetch,
+		}
+		model := mergeFetchedModel("p1", &existing, ModelInfo{
+			ID: "m1", Name: "New", ContextWindow: 32000, MaxTokens: 4000,
+			Input: []string{"text", "image"},
+			Cost:  json.RawMessage(`{"input":2}`),
+		})
+		if model.ID != "row" || model.DisplayName != "New" ||
+			model.ContextWindow != 32000 || model.MaxTokens != 4000 ||
+			model.Enabled || model.Source != store.ModelSourceFetch ||
+			model.InputModalities != `["text","image"]` ||
+			model.CostJSON != `{"input":2}` {
+			t.Fatalf("unexpected merge: %#v", model)
+		}
+	})
+
+	t.Run("absent catalog facts keep stored values", func(t *testing.T) {
+		existing := store.Model{
+			ID: "row", ProviderID: "p1", ModelKey: "m1", DisplayName: "Keep",
+			ContextWindow: 64000, MaxTokens: 4096, Enabled: true,
+			InputModalities: `["text","image"]`, CostJSON: `{"input":3}`,
+			Source: store.ModelSourceFetch,
+		}
+		model := mergeFetchedModel("p1", &existing, ModelInfo{
+			ID: "m1", Cost: json.RawMessage("null"),
+		})
+		if model.DisplayName != "Keep" || model.ContextWindow != 64000 ||
+			model.MaxTokens != 4096 || model.InputModalities != `["text","image"]` ||
+			model.CostJSON != `{"input":3}` {
+			t.Fatalf("catalog gaps erased stored values: %#v", model)
+		}
+	})
+
+	t.Run("manual row is untouched", func(t *testing.T) {
+		existing := store.Model{
+			ID: "row", ProviderID: "p1", ModelKey: "m1", DisplayName: "Mine",
+			ContextWindow: 1000, MaxTokens: 100, Enabled: true,
+			Source: store.ModelSourceManual,
+		}
+		model := mergeFetchedModel("p1", &existing, ModelInfo{
+			ID: "m1", Name: "Theirs", ContextWindow: 9000, MaxTokens: 900,
+		})
+		if model != existing {
+			t.Fatalf("manual model changed: %#v", model)
+		}
+	})
+}
+
 func TestSaveProviderKeyUsesSecretStore(t *testing.T) {
 	svc, _, _, _ := newTestProviderService(t)
 	provider, err := svc.AddPreset("deepseek")

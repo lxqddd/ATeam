@@ -43,6 +43,7 @@ export interface Model {
     "inputModalities": string;
     "costJson": string;
     "enabled": boolean;
+    "source": string;
 }
 
 export interface Provider {

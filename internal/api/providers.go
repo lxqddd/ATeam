@@ -318,6 +318,7 @@ func (s *ProviderService) SaveModel(input ModelInput) (store.Model, error) {
 		InputModalities: string(encodedInput),
 		CostJSON:        input.CostJSON,
 		Enabled:         input.Enabled,
+		Source:          store.ModelSourceManual,
 	})
 	if err != nil {
 		return store.Model{}, err
@@ -418,43 +419,77 @@ func (s *ProviderService) FetchModels(id string) ([]store.Model, error) {
 		return nil, err
 	}
 
+	existing, err := s.repo.ListModels(id)
+	if err != nil {
+		return nil, err
+	}
+	byKey := make(map[string]store.Model, len(existing))
+	for _, model := range existing {
+		byKey[model.ModelKey] = model
+	}
+
 	keys := make([]string, 0, len(infos))
 	for _, info := range infos {
-		input := info.Input
-		if len(input) == 0 {
-			input = []string{"text"}
+		var current *store.Model
+		if model, ok := byKey[info.ID]; ok {
+			current = &model
 		}
-		inputJSON, _ := json.Marshal(input)
-		costJSON := info.Cost
-		if len(costJSON) == 0 || string(costJSON) == "null" {
-			costJSON = json.RawMessage("{}")
-		}
-		name := info.Name
-		if name == "" {
-			name = info.ID
-		}
-		if _, err := s.repo.UpsertModel(store.Model{
-			ProviderID:      id,
-			ModelKey:        info.ID,
-			DisplayName:     name,
-			ContextWindow:   info.ContextWindow,
-			MaxTokens:       info.MaxTokens,
-			Reasoning:       info.Reasoning,
-			InputModalities: string(inputJSON),
-			CostJSON:        string(costJSON),
-			Enabled:         true,
-		}); err != nil {
+		if _, err := s.repo.UpsertModel(mergeFetchedModel(id, current, info)); err != nil {
 			return nil, err
 		}
 		keys = append(keys, info.ID)
 	}
-	if err := s.repo.DisableMissingModels(id, keys); err != nil {
+	if err := s.repo.DisableMissingFetchedModels(id, keys); err != nil {
 		return nil, err
 	}
 	if err := s.writeConfig(); err != nil {
 		return nil, err
 	}
 	return s.repo.ListModels(id)
+}
+
+// mergeFetchedModel applies the pull policy: models only the provider knows
+// about join enabled, previously fetched rows refresh their catalog facts but
+// keep the user's enabled flag, and manually configured rows are returned
+// unchanged. Catalog fields the provider omits never erase stored values.
+func mergeFetchedModel(providerID string, existing *store.Model, info ModelInfo) store.Model {
+	if existing != nil && existing.Source == store.ModelSourceManual {
+		return *existing
+	}
+	model := store.Model{
+		ProviderID:  providerID,
+		ModelKey:    info.ID,
+		DisplayName: info.ID,
+		Reasoning:   info.Reasoning,
+		Enabled:     true,
+		Source:      store.ModelSourceFetch,
+	}
+	if existing != nil {
+		model.ID = existing.ID
+		model.Enabled = existing.Enabled
+		model.DisplayName = existing.DisplayName
+		model.ContextWindow = existing.ContextWindow
+		model.MaxTokens = existing.MaxTokens
+		model.InputModalities = existing.InputModalities
+		model.CostJSON = existing.CostJSON
+	}
+	if info.Name != "" {
+		model.DisplayName = info.Name
+	}
+	if info.ContextWindow > 0 {
+		model.ContextWindow = info.ContextWindow
+	}
+	if info.MaxTokens > 0 {
+		model.MaxTokens = info.MaxTokens
+	}
+	if len(info.Input) > 0 {
+		encoded, _ := json.Marshal(info.Input)
+		model.InputModalities = string(encoded)
+	}
+	if len(info.Cost) > 0 && string(info.Cost) != "null" {
+		model.CostJSON = string(info.Cost)
+	}
+	return model
 }
 
 func (s *ProviderService) RefreshModelsConfig() error {
