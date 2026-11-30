@@ -2,6 +2,82 @@ package store
 
 import "testing"
 
+func TestDisableMissingFetchedModelsKeepsManualRows(t *testing.T) {
+	db := openTestDB(t)
+	repo := NewProviderRepo(db)
+	provider, err := repo.CreateProvider(Provider{
+		Kind: "custom", ProviderKey: "local", Name: "Local", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fetched, err := repo.UpsertModel(Model{
+		ProviderID: provider.ID, ModelKey: "remote-a", DisplayName: "Remote A",
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetched.Source != ModelSourceFetch {
+		t.Fatalf("default source = %q, want %q", fetched.Source, ModelSourceFetch)
+	}
+	manual, err := repo.UpsertModel(Model{
+		ProviderID: provider.ID, ModelKey: "manual-b", DisplayName: "Manual B",
+		Enabled: true, Source: ModelSourceManual,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if manual.Source != ModelSourceManual {
+		t.Fatalf("manual source = %q", manual.Source)
+	}
+	if _, err := repo.UpsertModel(Model{
+		ProviderID: provider.ID, ModelKey: "remote-c", DisplayName: "Remote C",
+		Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	byKey := func() map[string]Model {
+		t.Helper()
+		models, err := repo.ListModels(provider.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]Model{}
+		for _, model := range models {
+			out[model.ModelKey] = model
+		}
+		return out
+	}
+
+	if err := repo.DisableMissingFetchedModels(provider.ID, []string{"remote-a"}); err != nil {
+		t.Fatal(err)
+	}
+	models := byKey()
+	if !models["remote-a"].Enabled {
+		t.Fatal("kept model was disabled")
+	}
+	if !models["manual-b"].Enabled {
+		t.Fatal("manual model must not be disabled by a fetch")
+	}
+	if models["remote-c"].Enabled {
+		t.Fatal("missing fetched model was not disabled")
+	}
+
+	if err := repo.DisableMissingFetchedModels(provider.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	models = byKey()
+	if models["remote-a"].Enabled {
+		t.Fatal("fetched model was not disabled by an empty catalog")
+	}
+	if !models["manual-b"].Enabled {
+		t.Fatal("manual model must survive an empty catalog")
+	}
+}
+
 func TestProviderRepoLifecycle(t *testing.T) {
 	db := openTestDB(t)
 	repo := NewProviderRepo(db)
