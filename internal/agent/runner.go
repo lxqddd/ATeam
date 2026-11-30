@@ -66,6 +66,7 @@ type Client interface {
 	Prompt(ctx context.Context, text string) error
 	Events() <-chan json.RawMessage
 	Call(ctx context.Context, command string) (json.RawMessage, error)
+	ExitError() error
 	Close() error
 }
 
@@ -98,8 +99,16 @@ func (r *Runner) Run(ctx context.Context, prompt string, emit func(StreamEvent))
 		select {
 		case raw, ok := <-r.client.Events():
 			if !ok {
-				emit(StreamEvent{Kind: KindDone})
-				return nil
+				if err := ctx.Err(); err != nil {
+					emit(StreamEvent{Kind: KindError, Err: err})
+					return err
+				}
+				err := fmt.Errorf("pi event stream ended before agent_settled")
+				if exitErr := r.client.ExitError(); exitErr != nil {
+					err = fmt.Errorf("pi event stream ended before agent_settled: %w", exitErr)
+				}
+				emit(StreamEvent{Kind: KindError, Err: err})
+				return err
 			}
 			event, done, err := normalize(raw)
 			if err != nil {

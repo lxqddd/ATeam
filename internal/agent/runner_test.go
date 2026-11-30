@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -14,6 +15,7 @@ type fakeClient struct {
 
 func (f *fakeClient) Prompt(context.Context, string) error { return nil }
 func (f *fakeClient) Events() <-chan json.RawMessage       { return f.events }
+func (f *fakeClient) ExitError() error                     { return nil }
 func (f *fakeClient) Close() error                         { return nil }
 func (f *fakeClient) Call(context.Context, string) (json.RawMessage, error) {
 	return f.stats, nil
@@ -38,6 +40,71 @@ func TestRunnerEmitsTextDeltas(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "Hello " || got[1] != "world" {
 		t.Fatalf("unexpected deltas: %#v", got)
+	}
+}
+
+func TestRunnerErrorsWhenEventStreamEndsWithoutSettled(t *testing.T) {
+	events := make(chan json.RawMessage, 1)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"partial"}}`)
+	close(events)
+
+	runner := NewRunner(&fakeClient{events: events})
+	var kinds []StreamKind
+	err := runner.Run(context.Background(), "hi", func(event StreamEvent) {
+		kinds = append(kinds, event.Kind)
+	})
+	if err == nil {
+		t.Fatal("expected error when events end before agent_settled")
+	}
+	if !strings.Contains(err.Error(), "agent_settled") {
+		t.Fatalf("error should mention agent_settled: %v", err)
+	}
+	for _, kind := range kinds {
+		if kind == KindDone {
+			t.Fatalf("unexpected done event: %#v", kinds)
+		}
+	}
+	if last := kinds[len(kinds)-1]; last != KindError {
+		t.Fatalf("last kind = %q, want error", last)
+	}
+}
+
+type exitCauseClient struct {
+	fakeClient
+	exitErr error
+}
+
+func (c *exitCauseClient) ExitError() error { return c.exitErr }
+
+func TestRunnerIncludesExitCause(t *testing.T) {
+	events := make(chan json.RawMessage)
+	close(events)
+	cause := errors.New("exit status 7")
+	runner := NewRunner(&exitCauseClient{
+		fakeClient: fakeClient{events: events},
+		exitErr:    cause,
+	})
+	err := runner.Run(context.Background(), "hi", func(StreamEvent) {})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, cause) {
+		t.Fatalf("error should wrap exit cause: %v", err)
+	}
+}
+
+func TestRunnerPrefersCancellationWhenStreamCloses(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		events := make(chan json.RawMessage)
+		runner := NewRunner(&fakeClient{events: events})
+		cancel()
+		close(events)
+
+		err := runner.Run(ctx, "hi", func(StreamEvent) {})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("run %d: err = %v, want context.Canceled", i, err)
+		}
 	}
 }
 
@@ -162,6 +229,7 @@ type failingClient struct{}
 
 func (f *failingClient) Prompt(context.Context, string) error { return errPrompt }
 func (f *failingClient) Events() <-chan json.RawMessage       { return nil }
+func (f *failingClient) ExitError() error                     { return nil }
 func (f *failingClient) Close() error                         { return nil }
 func (f *failingClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil

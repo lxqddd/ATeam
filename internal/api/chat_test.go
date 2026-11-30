@@ -19,6 +19,7 @@ type fakeAgentClient struct {
 
 func (f *fakeAgentClient) Prompt(context.Context, string) error { return nil }
 func (f *fakeAgentClient) Events() <-chan json.RawMessage       { return f.events }
+func (f *fakeAgentClient) ExitError() error                     { return nil }
 func (f *fakeAgentClient) Close() error                         { return nil }
 func (f *fakeAgentClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil

@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +18,10 @@ import (
 )
 
 const maxLineBytes = 16 << 20
+
+const maxStderrBytes = 8 << 10
+
+const redactedMarker = "[redacted]"
 
 type Client struct {
 	cmd       *exec.Cmd
@@ -25,6 +31,8 @@ type Client struct {
 	mu        sync.Mutex
 	writeMu   sync.Mutex
 	done      chan struct{}
+	stderr    *stderrTail
+	secrets   []string
 	err       error
 }
 
@@ -41,10 +49,8 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
-	}
+	stderr := &stderrTail{}
+	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -55,13 +61,32 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 		events:    make(chan wireEvent, 256),
 		responses: map[string]chan Response{},
 		done:      make(chan struct{}),
+		stderr:    stderr,
+		secrets:   sensitiveEnvValues(spec.Env),
 	}
-	go client.run(stdout, stderr)
+	go client.run(stdout)
 	return client, nil
 }
 
 func (c *Client) Events() <-chan wireEvent {
 	return c.events
+}
+
+func (c *Client) ExitError() error {
+	c.mu.Lock()
+	err := c.err
+	c.mu.Unlock()
+	tail := redactSecrets(c.stderr.String(), c.secrets)
+	switch {
+	case err != nil && tail != "":
+		return fmt.Errorf("%w; stderr: %s", err, tail)
+	case err != nil:
+		return err
+	case tail != "":
+		return fmt.Errorf("pi stderr: %s", tail)
+	default:
+		return nil
+	}
 }
 
 func (c *Client) Prompt(ctx context.Context, text string) error {
@@ -125,15 +150,14 @@ func (c *Client) request(ctx context.Context, command Command) (Response, error)
 	case <-ctx.Done():
 		return Response{}, ctx.Err()
 	case <-c.done:
-		if c.err != nil {
-			return Response{}, c.err
+		if err := c.ExitError(); err != nil {
+			return Response{}, err
 		}
 		return Response{}, errors.New("pi process exited")
 	}
 }
 
-func (c *Client) run(stdout, stderr io.Reader) {
-	go c.drainStderr(stderr)
+func (c *Client) run(stdout io.Reader) {
 	c.readLoop(stdout)
 	c.setErr(c.cmd.Wait())
 	close(c.events)
@@ -180,10 +204,6 @@ func (c *Client) dispatch(line []byte) {
 	c.events <- wireEvent(append([]byte(nil), line...))
 }
 
-func (c *Client) drainStderr(stderr io.Reader) {
-	_, _ = io.Copy(io.Discard, stderr)
-}
-
 func (c *Client) setErr(err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -212,6 +232,50 @@ func readLine(reader *bufio.Reader) ([]byte, error) {
 		buffer = buffer[:len(buffer)-1]
 	}
 	return buffer, nil
+}
+
+type stderrTail struct {
+	mu   sync.Mutex
+	data []byte
+}
+
+func (s *stderrTail) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data = append(s.data, p...)
+	if over := len(s.data) - maxStderrBytes; over > 0 {
+		s.data = append([]byte(nil), s.data[over:]...)
+	}
+	return len(p), nil
+}
+
+func (s *stderrTail) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return strings.TrimSpace(string(s.data))
+}
+
+func sensitiveEnvValues(env map[string]string) []string {
+	var secrets []string
+	for key, value := range env {
+		if value == "" {
+			continue
+		}
+		upper := strings.ToUpper(key)
+		if strings.Contains(upper, "KEY") || strings.Contains(upper, "TOKEN") ||
+			strings.Contains(upper, "SECRET") || strings.Contains(upper, "PASSWORD") {
+			secrets = append(secrets, value)
+		}
+	}
+	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
+	return secrets
+}
+
+func redactSecrets(text string, secrets []string) string {
+	for _, secret := range secrets {
+		text = strings.ReplaceAll(text, secret, redactedMarker)
+	}
+	return text
 }
 
 func envSlice(env map[string]string) []string {

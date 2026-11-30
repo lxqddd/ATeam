@@ -11,19 +11,89 @@ import (
 	"time"
 )
 
-func startFake(t *testing.T) *Client {
+func buildFake(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fakepi")
 	cmd := exec.Command("go", "build", "-o", bin, "github.com/lxqddd/ATeam/cmd/fakepi")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build fakepi: %v\n%s", err, out)
 	}
-	client, err := Start(context.Background(), Spec{Bin: bin})
+	return bin
+}
+
+func startFake(t *testing.T, args ...string) *Client {
+	t.Helper()
+	client, err := Start(context.Background(), Spec{Bin: buildFake(t), Args: args})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { client.Close() })
 	return client
+}
+
+func TestExitErrorRedactsSecrets(t *testing.T) {
+	const secret = "sk-test-secret-123456"
+	client, err := Start(context.Background(), Spec{
+		Bin:  buildFake(t),
+		Args: []string{"crash-key"},
+		Env:  map[string]string{"ANTHROPIC_API_KEY": secret},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+
+	for range client.Events() {
+	}
+
+	exitErr := client.ExitError()
+	if exitErr == nil {
+		t.Fatal("expected exit error")
+	}
+	if strings.Contains(exitErr.Error(), secret) {
+		t.Fatalf("secret leaked: %v", exitErr)
+	}
+	if !strings.Contains(exitErr.Error(), "auth failed") {
+		t.Fatalf("missing stderr context: %v", exitErr)
+	}
+}
+
+func TestExitErrorIncludesStderrAndStatus(t *testing.T) {
+	client := startFake(t, "crash")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_ = client.Prompt(ctx, "hello")
+	for range client.Events() {
+	}
+
+	exitErr := client.ExitError()
+	if exitErr == nil {
+		t.Fatal("expected exit error")
+	}
+	if !strings.Contains(exitErr.Error(), "exit status 7") {
+		t.Fatalf("missing exit status: %v", exitErr)
+	}
+	if !strings.Contains(exitErr.Error(), "fakepi crashed: boom") {
+		t.Fatalf("missing stderr tail: %v", exitErr)
+	}
+}
+
+func TestCallReportsEarlyExitWithStderr(t *testing.T) {
+	client := startFake(t, "die")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := client.Call(ctx, Command{Type: "get_state"})
+	if err == nil {
+		t.Fatal("expected error from early exit")
+	}
+	if !strings.Contains(err.Error(), "exit status 3") {
+		t.Fatalf("missing exit status: %v", err)
+	}
+	if !strings.Contains(err.Error(), "fakepi died on startup") {
+		t.Fatalf("missing stderr tail: %v", err)
+	}
 }
 
 func TestPromptStreamsEvents(t *testing.T) {

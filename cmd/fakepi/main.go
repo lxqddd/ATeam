@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 )
 
 type command struct {
@@ -15,6 +16,17 @@ type command struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "die" {
+		fmt.Fprintln(os.Stderr, "fakepi died on startup")
+		time.Sleep(50 * time.Millisecond)
+		os.Exit(3)
+	}
+	if len(os.Args) > 1 && os.Args[1] == "crash-key" {
+		fmt.Fprintf(os.Stderr, "auth failed: key=%s\n", os.Getenv("ANTHROPIC_API_KEY"))
+		time.Sleep(100 * time.Millisecond)
+		os.Exit(7)
+	}
+	crash := len(os.Args) > 1 && os.Args[1] == "crash"
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 64*1024), 16<<20)
 	enc := json.NewEncoder(os.Stdout)
@@ -27,6 +39,9 @@ func main() {
 		switch cmd.Type {
 		case "prompt":
 			respond(enc, cmd, true, "")
+			if crash {
+				crashStream(enc)
+			}
 			stream(enc, cmd.Message)
 		case "abort":
 			respond(enc, cmd, true, "")
@@ -96,6 +111,18 @@ func stream(enc *json.Encoder, prompt string) {
 	})
 	emit(enc, map[string]any{"type": "agent_end", "messages": []any{}})
 	emit(enc, map[string]any{"type": "agent_settled"})
+}
+
+func crashStream(enc *json.Encoder) {
+	emit(enc, map[string]any{
+		"type": "message_update",
+		"assistantMessageEvent": map[string]any{
+			"type": "text_delta", "contentIndex": 0, "delta": "partial reply",
+		},
+	})
+	fmt.Fprintln(os.Stderr, "fakepi crashed: boom")
+	time.Sleep(100 * time.Millisecond)
+	os.Exit(7)
 }
 
 func split(text string) []string {
