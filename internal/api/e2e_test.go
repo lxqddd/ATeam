@@ -19,6 +19,7 @@ type e2eClient struct {
 
 func (c *e2eClient) Prompt(context.Context, string) error { return nil }
 func (c *e2eClient) Events() <-chan json.RawMessage       { return c.events }
+func (c *e2eClient) ExitError() error                     { return nil }
 func (c *e2eClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil
 }

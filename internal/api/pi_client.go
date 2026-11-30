@@ -19,6 +19,10 @@ func (c piAgentClient) Events() <-chan json.RawMessage {
 	return c.client.Events()
 }
 
+func (c piAgentClient) ExitError() error {
+	return c.client.ExitError()
+}
+
 func (c piAgentClient) Call(ctx context.Context, command string) (json.RawMessage, error) {
 	return c.client.Call(ctx, pihost.Command{Type: command})
 }

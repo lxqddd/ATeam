@@ -186,6 +186,7 @@ func (c *controlledClient) Prompt(_ context.Context, text string) error {
 }
 
 func (c *controlledClient) Events() <-chan json.RawMessage { return c.events }
+func (c *controlledClient) ExitError() error               { return nil }
 func (c *controlledClient) Close() error                   { return nil }
 func (c *controlledClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil
@@ -388,6 +389,7 @@ type failingPromptClient struct {
 
 func (c *failingPromptClient) Prompt(context.Context, string) error { return c.err }
 func (c *failingPromptClient) Events() <-chan json.RawMessage       { return nil }
+func (c *failingPromptClient) ExitError() error                     { return nil }
 func (c *failingPromptClient) Close() error                         { return nil }
 func (c *failingPromptClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil
@@ -613,6 +615,7 @@ type usageClient struct {
 
 func (c *usageClient) Prompt(context.Context, string) error { return nil }
 func (c *usageClient) Events() <-chan json.RawMessage       { return c.events }
+func (c *usageClient) ExitError() error                     { return nil }
 func (c *usageClient) Close() error                         { return nil }
 func (c *usageClient) Call(context.Context, string) (json.RawMessage, error) {
 	return c.stats, nil
