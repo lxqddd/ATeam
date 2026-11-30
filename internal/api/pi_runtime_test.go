@@ -19,6 +19,8 @@ type piRuntimeEnv struct {
 	agentID        string
 	modelID        string
 	settings       *store.SettingsRepo
+	providers      *store.ProviderRepo
+	secrets        *secret.AuthFile
 }
 
 func newPiRuntimeTestEnv(t *testing.T) *piRuntimeEnv {
@@ -85,15 +87,25 @@ func newPiRuntimeTestEnv(t *testing.T) *piRuntimeEnv {
 	t.Cleanup(runtime.Close)
 	return &piRuntimeEnv{
 		runtime: runtime, conversationID: conversation.ID, agentID: agentRow.ID,
-		modelID: model.ID, settings: settings,
+		modelID: model.ID, settings: settings, providers: providers, secrets: secrets,
 	}
 }
 
+func fakeStartCount(t *testing.T, bin string) int {
+	t.Helper()
+	data, err := os.ReadFile(bin + ".start.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Count(string(data), "start")
+}
+
 func TestPiRuntimeRestartsAfterCrash(t *testing.T) {
-	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
-	startLog := filepath.Join(t.TempDir(), "starts.log")
-	t.Setenv("FAKEPI_START_LOG", startLog)
-	t.Setenv("FAKEPI_CRASH_ONCE", filepath.Join(t.TempDir(), "crashed"))
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	if err := os.WriteFile(bin+".crash-once", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	env := newPiRuntimeTestEnv(t)
 
 	runner, release, err := env.runtime.Runner(
@@ -128,19 +140,77 @@ func TestPiRuntimeRestartsAfterCrash(t *testing.T) {
 		t.Fatalf("unexpected retry reply: %q", reply.String())
 	}
 
-	data, err := os.ReadFile(startLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if starts := strings.Count(string(data), "start"); starts != 2 {
+	if starts := fakeStartCount(t, bin); starts != 2 {
 		t.Fatalf("process starts = %d, want 2", starts)
 	}
 }
 
+func TestPiRuntimeOnlyInjectsCurrentProviderKey(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", "/tmp/fake-pi")
+	env := newPiRuntimeTestEnv(t)
+	other, err := env.providers.CreateProvider(store.Provider{
+		Kind: "custom", ProviderKey: "other", Name: "Other",
+		BaseURL: "http://127.0.0.1:8099/v1", APIType: "openai-completions",
+		EnvVar: "OTHER_PROVIDER_KEY", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.secrets.SetKey(other.ID, other.ProviderKey, "other-key"); err != nil {
+		t.Fatal(err)
+	}
+
+	spec, err := env.runtime.buildSpec(env.conversationID, env.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Env["ATEAM_PROVIDER_FAKE_KEY"] != "sk-test" {
+		t.Fatalf("current provider key missing: %#v", spec.Env)
+	}
+	if _, ok := spec.Env["OTHER_PROVIDER_KEY"]; ok {
+		t.Fatalf("other provider key leaked into pi env: %#v", spec.Env)
+	}
+}
+
+func TestPiRuntimeRouteInjectsOnlyLeadProviderKey(t *testing.T) {
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	env := newPiRuntimeTestEnv(t)
+	other, err := env.providers.CreateProvider(store.Provider{
+		Kind: "custom", ProviderKey: "other", Name: "Other",
+		BaseURL: "http://127.0.0.1:8099/v1", APIType: "openai-completions",
+		EnvVar: "OTHER_PROVIDER_KEY", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.secrets.SetKey(other.ID, other.ProviderKey, "other-key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.settings.Set("leadModelId", env.modelID); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := env.runtime.Route(context.Background(), env.conversationID, "hello"); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(bin + ".env.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	childEnv := string(data)
+	if !strings.Contains(childEnv, "ATEAM_PROVIDER_FAKE_KEY=sk-test") {
+		t.Fatalf("lead provider key missing")
+	}
+	if strings.Contains(childEnv, "OTHER_PROVIDER_KEY=") {
+		t.Fatalf("other provider key leaked into pi env")
+	}
+}
+
 func TestPiRuntimeReusesRouteProcess(t *testing.T) {
-	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
-	startLog := filepath.Join(t.TempDir(), "starts.log")
-	t.Setenv("FAKEPI_START_LOG", startLog)
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
 	env := newPiRuntimeTestEnv(t)
 	if err := env.settings.Set("leadModelId", env.modelID); err != nil {
 		t.Fatal(err)
@@ -158,19 +228,14 @@ func TestPiRuntimeReusesRouteProcess(t *testing.T) {
 		}
 	}
 
-	data, err := os.ReadFile(startLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if starts := strings.Count(string(data), "start"); starts != 1 {
+	if starts := fakeStartCount(t, bin); starts != 1 {
 		t.Fatalf("route process starts = %d, want 1", starts)
 	}
 }
 
 func TestPiRuntimeReusesProcessAcrossMessages(t *testing.T) {
-	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
-	startLog := filepath.Join(t.TempDir(), "starts.log")
-	t.Setenv("FAKEPI_START_LOG", startLog)
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
 	env := newPiRuntimeTestEnv(t)
 
 	for i := 0; i < 2; i++ {
@@ -195,11 +260,7 @@ func TestPiRuntimeReusesProcessAcrossMessages(t *testing.T) {
 		}
 	}
 
-	data, err := os.ReadFile(startLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if starts := strings.Count(string(data), "start"); starts != 1 {
+	if starts := fakeStartCount(t, bin); starts != 1 {
 		t.Fatalf("process starts = %d, want 1", starts)
 	}
 }
@@ -288,6 +349,13 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	}
 	if spec.Env["ATEAM_PROVIDER_FAKE_KEY"] != "sk-test" {
 		t.Fatalf("unexpected env: %#v", spec.Env)
+	}
+	for key, want := range map[string]string{
+		"PI_OFFLINE": "1", "PI_TELEMETRY": "0", "PI_SKIP_VERSION_CHECK": "1",
+	} {
+		if spec.Env[key] != want {
+			t.Fatalf("%s = %q, want %q", key, spec.Env[key], want)
+		}
 	}
 
 	if err := state.SetSessionPath(conversation.ID, agentRow.ID, "/tmp/agent-session.jsonl"); err != nil {

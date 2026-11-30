@@ -6,7 +6,9 @@ type Spec struct {
 	Bin  string
 	Args []string
 	Dir  string
-	Env  map[string]string
+	// Env is merged over a minimal base environment; the parent process
+	// environment is not inherited.
+	Env map[string]string
 }
 
 type Command struct {

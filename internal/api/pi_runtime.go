@@ -153,11 +153,7 @@ func (r *PiRuntime) Route(ctx context.Context, conversationID, prompt string) (s
 	if !provider.Enabled {
 		return "", fmt.Errorf("lead provider is disabled: %s", provider.Name)
 	}
-	providerRows, err := r.providers.ListProviders()
-	if err != nil {
-		return "", err
-	}
-	env, err := providercfg.EnvFor(providerRows, r.secrets)
+	env, err := providercfg.EnvFor([]store.Provider{provider}, r.secrets)
 	if err != nil {
 		return "", err
 	}
@@ -274,11 +270,7 @@ func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, erro
 		)
 	}
 
-	providerRows, err := r.providers.ListProviders()
-	if err != nil {
-		return pihost.Spec{}, err
-	}
-	env, err := providercfg.EnvFor(providerRows, r.secrets)
+	env, err := providercfg.EnvFor([]store.Provider{provider}, r.secrets)
 	if err != nil {
 		return pihost.Spec{}, err
 	}

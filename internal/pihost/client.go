@@ -39,7 +39,7 @@ type Client struct {
 func Start(ctx context.Context, spec Spec) (*Client, error) {
 	cmd := exec.CommandContext(ctx, spec.Bin, spec.Args...)
 	cmd.Dir = spec.Dir
-	cmd.Env = append(os.Environ(), envSlice(spec.Env)...)
+	cmd.Env = childEnv(spec.Env)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -302,6 +302,32 @@ func redactSecrets(text string, secrets []string) string {
 		text = strings.ReplaceAll(text, secret, redactedMarker)
 	}
 	return text
+}
+
+// baseEnvKeys are the parent variables a pi process needs to run; everything
+// else stays out so unrelated host env never reaches pi.
+var baseEnvKeys = []string{
+	"PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "LC_CTYPE",
+	"TZ", "TERM", "USER", "LOGNAME", "SHELL",
+	"XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
+	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY",
+	"http_proxy", "https_proxy", "no_proxy", "all_proxy",
+	"SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+	"SystemRoot", "COMSPEC", "PATHEXT", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
+	"APPDATA", "LOCALAPPDATA",
+}
+
+func childEnv(extra map[string]string) []string {
+	env := make(map[string]string, len(baseEnvKeys)+len(extra))
+	for _, key := range baseEnvKeys {
+		if value, ok := os.LookupEnv(key); ok {
+			env[key] = value
+		}
+	}
+	for key, value := range extra {
+		env[key] = value
+	}
+	return envSlice(env)
 }
 
 func envSlice(env map[string]string) []string {
