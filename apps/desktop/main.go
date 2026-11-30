@@ -67,6 +67,7 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),
+			Middleware:     app.ContentSecurityPolicyMiddleware,
 			DisableLogging: true,
 		},
 		Mac: application.MacOptions{
