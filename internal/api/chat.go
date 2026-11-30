@@ -571,6 +571,10 @@ func (s *ChatService) runReply(
 	var toolResults []agent.ToolResult
 	var usage agent.Usage
 	blocked := false
+	batcher := newDeltaBatcher(deltaFlushInterval, func(delta Delta) {
+		s.emitFn("conversation:message-delta", delta)
+	})
+	defer batcher.Close()
 	runErr := runner.Run(ctx, prompt, func(event agent.StreamEvent) {
 		switch event.Kind {
 		case agent.KindTextDelta:
@@ -582,12 +586,12 @@ func (s *ChatService) runReply(
 				blocked = true
 				return
 			}
-			s.emitFn("conversation:message-delta", Delta{
+			batcher.Add(Delta{
 				MessageID: reply.ID, Kind: "text", Delta: event.Delta,
 			})
 		case agent.KindThinkingDelta:
 			thinking.WriteString(event.Delta)
-			s.emitFn("conversation:message-delta", Delta{
+			batcher.Add(Delta{
 				MessageID: reply.ID, Kind: "thinking", Delta: event.Delta,
 			})
 		case agent.KindUsage:
@@ -598,6 +602,7 @@ func (s *ChatService) runReply(
 			if event.ToolCall == nil {
 				return
 			}
+			batcher.Flush()
 			toolCalls = append(toolCalls, *event.ToolCall)
 			args := json.RawMessage(event.ToolCall.Arguments)
 			if len(args) == 0 || !json.Valid(args) {
@@ -614,6 +619,7 @@ func (s *ChatService) runReply(
 			if event.ToolResult == nil {
 				return
 			}
+			batcher.Flush()
 			toolResults = append(toolResults, *event.ToolResult)
 			s.emitFn("conversation:message-part", MessagePartEvent{
 				MessageID: reply.ID,
@@ -621,6 +627,7 @@ func (s *ChatService) runReply(
 			})
 		}
 	})
+	batcher.Close()
 
 	status := "done"
 	errText := ""

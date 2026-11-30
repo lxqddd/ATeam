@@ -564,6 +564,57 @@ describe("ChatPage", () => {
     expect(screen.getByRole("button", { name: "收起" })).toBeInTheDocument();
   });
 
+  it("virtualizes very long conversations", async () => {
+    const heightSpy = vi
+      .spyOn(Element.prototype, "clientHeight", "get")
+      .mockReturnValue(600);
+    const widthSpy = vi
+      .spyOn(Element.prototype, "clientWidth", "get")
+      .mockReturnValue(800);
+    const messages = Array.from({ length: 301 }, (_, i) => ({
+      id: `u${i + 1}`,
+      conversationId: "c1",
+      role: "user",
+      content: `消息 ${i + 1}`,
+      status: "done",
+      seq: i + 1,
+      createdAt: "",
+    }));
+    mocks.getMessages.mockResolvedValue(messages);
+    renderPage();
+
+    try {
+      const list = await screen.findByTestId("message-list");
+      expect((await screen.findAllByText(/消息 \d+/)).length).toBeGreaterThan(0);
+      expect(list).toHaveAttribute("data-virtualized", "true");
+      const rendered = list.querySelectorAll("[data-index]");
+      expect(rendered.length).toBeGreaterThan(0);
+      expect(rendered.length).toBeLessThan(301);
+      expect(await screen.findByText("消息 301")).toBeInTheDocument();
+    } finally {
+      heightSpy.mockRestore();
+      widthSpy.mockRestore();
+    }
+  });
+
+  it("renders every message up to the virtualization threshold", async () => {
+    const messages = Array.from({ length: 300 }, (_, i) => ({
+      id: `u${i + 1}`,
+      conversationId: "c1",
+      role: "user",
+      content: `消息 ${i + 1}`,
+      status: "done",
+      seq: i + 1,
+      createdAt: "",
+    }));
+    mocks.getMessages.mockResolvedValue(messages);
+    renderPage();
+
+    const list = await screen.findByTestId("message-list");
+    expect(await screen.findByText("消息 300")).toBeInTheDocument();
+    expect(list).not.toHaveAttribute("data-virtualized");
+  });
+
   it("keeps the composer disabled until a lead model is configured", () => {
     setLeadModel("");
 
