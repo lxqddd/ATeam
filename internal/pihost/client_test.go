@@ -58,6 +58,32 @@ func TestExitErrorRedactsSecrets(t *testing.T) {
 	}
 }
 
+func TestWaitSettledDrainsUntilAgentSettled(t *testing.T) {
+	client := startFake(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Prompt(ctx, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Abort(ctx); err != nil {
+		t.Fatal(err)
+	}
+	settleCtx, settleCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer settleCancel()
+	if err := client.WaitSettled(settleCtx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDoneClosesWhenProcessExits(t *testing.T) {
+	client := startFake(t, "die")
+	select {
+	case <-client.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for Done")
+	}
+}
+
 func TestExitErrorIncludesStderrAndStatus(t *testing.T) {
 	client := startFake(t, "crash")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

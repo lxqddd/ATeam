@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,12 @@ import (
 	"github.com/lxqddd/ATeam/internal/store"
 )
 
+const (
+	piPoolLimit   = 6
+	piIdleTTL     = 5 * time.Minute
+	routeAgentKey = "__route__"
+)
+
 const leadSystemPrompt = "你是 ATeam 的主 Agent。你负责在团队会话中决定由哪位成员回答；没有合适成员时自己回答。不要冒充其他成员，也不要输出路由信息。你没有工具，不能执行命令、读取文件或访问网络。禁止输出任何工具调用、XML/DSML 标记（例如 <｜DSML｜> 或 <|DSML|>）或伪代码；直接用自然语言回答。如果用户要求查看或修改项目，但没有可用工具，请说明需要创建具备相应工具的团队成员，不要尝试调用工具。"
 
 type PiRuntime struct {
@@ -28,6 +35,7 @@ type PiRuntime struct {
 	state         *store.SessionStateRepo
 	settings      *store.SettingsRepo
 	secrets       secret.ProviderKeys
+	pool          *piPool
 }
 
 func NewPiRuntime(
@@ -38,12 +46,18 @@ func NewPiRuntime(
 	state *store.SessionStateRepo,
 	settings *store.SettingsRepo,
 	secrets secret.ProviderKeys,
+	logger *slog.Logger,
 ) *PiRuntime {
 	return &PiRuntime{
 		dirs: dirs, agents: agents, providers: providers,
 		conversations: conversations, state: state, settings: settings,
 		secrets: secrets,
+		pool:    newPiPool(piPoolLimit, piIdleTTL, logger),
 	}
+}
+
+func (r *PiRuntime) Close() {
+	r.pool.Close()
 }
 
 func (r *PiRuntime) Runner(
@@ -54,37 +68,70 @@ func (r *PiRuntime) Runner(
 	if err != nil {
 		return nil, nil, err
 	}
-	client, err := pihost.Start(ctx, spec)
+	client, release, err := r.pool.Acquire(
+		ctx,
+		piPoolKey{ConversationID: conversationID, AgentID: agentID},
+		func(context.Context) (*pihost.Client, error) {
+			client, err := pihost.Start(context.Background(), spec)
+			if err != nil {
+				return nil, err
+			}
+			if err := r.captureState(client, conversationID, agentID); err != nil {
+				_ = client.Close()
+				return nil, err
+			}
+			return client, nil
+		},
+	)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	stateCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	cleanup := func() { releasePooled(ctx, client, release) }
+	return agent.NewRunner(piAgentClient{client}), cleanup, nil
+}
+
+func releasePooled(ctx context.Context, client *pihost.Client, release func()) {
+	if ctx.Err() != nil {
+		abortCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		_ = client.Abort(abortCtx)
+		cancel()
+
+		settleCtx, settleCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		if err := client.WaitSettled(settleCtx); err != nil {
+			_ = client.Close()
+		}
+		settleCancel()
+	}
+	release()
+}
+
+func (r *PiRuntime) captureState(
+	client *pihost.Client,
+	conversationID, agentID string,
+) error {
+	stateCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	data, err := client.Call(stateCtx, pihost.Command{Type: "get_state"})
 	if err != nil {
-		_ = client.Close()
-		return nil, nil, fmt.Errorf("read pi session state: %w", err)
+		return fmt.Errorf("read pi session state: %w", err)
 	}
 	var state struct {
 		SessionFile string `json:"sessionFile"`
 	}
 	if err := json.Unmarshal(data, &state); err != nil {
-		_ = client.Close()
-		return nil, nil, fmt.Errorf("decode pi state: %w", err)
+		return fmt.Errorf("decode pi state: %w", err)
 	}
 	if state.SessionFile != "" {
 		if err := r.state.SetSessionPath(conversationID, agentID, state.SessionFile); err != nil {
-			_ = client.Close()
-			return nil, nil, err
+			return err
 		}
 	}
 	_ = r.state.Touch(conversationID, agentID)
-
-	return agent.NewRunner(piAgentClient{client}), func() { _ = client.Close() }, nil
+	return nil
 }
 
-func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
+func (r *PiRuntime) Route(ctx context.Context, conversationID, prompt string) (string, error) {
 	modelID, ok, err := r.settings.Get("leadModelId")
 	if err != nil {
 		return "", err
@@ -115,14 +162,20 @@ func (r *PiRuntime) Route(ctx context.Context, prompt string) (string, error) {
 		return "", err
 	}
 
-	client, err := startPi(
-		ctx, r.dirs.Pi, provider.ProviderKey, model.ModelKey,
-		leadSystemPrompt, env,
+	client, release, err := r.pool.Acquire(
+		ctx,
+		piPoolKey{ConversationID: conversationID, AgentID: routeAgentKey},
+		func(context.Context) (*pihost.Client, error) {
+			return startPi(
+				context.Background(), r.dirs.Pi, provider.ProviderKey, model.ModelKey,
+				leadSystemPrompt, env,
+			)
+		},
 	)
 	if err != nil {
 		return "", err
 	}
-	defer client.Close()
+	defer releasePooled(ctx, client, release)
 
 	var reply strings.Builder
 	err = agent.NewRunner(piAgentClient{client}).Run(ctx, prompt, func(event agent.StreamEvent) {
@@ -144,7 +197,11 @@ func (r *PiRuntime) ResetSession(conversationID, agentID string) error {
 	if path != "" && strings.HasSuffix(path, ".jsonl") {
 		_ = os.Remove(path)
 	}
-	return r.state.Reset(conversationID, agentID)
+	if err := r.state.Reset(conversationID, agentID); err != nil {
+		return err
+	}
+	r.pool.Evict(piPoolKey{ConversationID: conversationID, AgentID: agentID})
+	return nil
 }
 
 func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, error) {

@@ -28,7 +28,7 @@ type chatTestEnv struct {
 func newChatTestEnv(
 	t *testing.T,
 	members []store.Agent,
-	router func(context.Context, string) (string, error),
+	router func(context.Context, string, string) (string, error),
 	newRunner func(context.Context, string, string) (*agent.Runner, func(), error),
 ) *chatTestEnv {
 	t.Helper()
@@ -241,7 +241,7 @@ func TestMentionsRunAgentsInParallel(t *testing.T) {
 	newRunner, runs, prompts := controlledRunner()
 	routeCalled := false
 	env := newChatTestEnv(t, orchestrationMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			routeCalled = true
 			return "", errors.New("router should not be called")
 		},
@@ -291,7 +291,7 @@ func TestQueueDispatchesNextRound(t *testing.T) {
 	newRunner, runs, _ := controlledRunner()
 	env := newChatTestEnv(t, []store.Agent{
 		{ID: leadAgentID, Name: "主 Agent", IsSystem: true, Enabled: true},
-	}, func(context.Context, string) (string, error) {
+	}, func(context.Context, string, string) (string, error) {
 		return `{"action":"answer","reason":"no members"}`, nil
 	}, newRunner)
 	events := attachChatEvents(env.svc)
@@ -353,7 +353,7 @@ func TestRetryReusesFailedMessage(t *testing.T) {
 		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
 	}
 	env := newChatTestEnv(t, orchestrationMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["a"]}`, nil
 		},
 		newRunner,
@@ -398,7 +398,7 @@ func (c *failingPromptClient) Call(context.Context, string) (json.RawMessage, er
 func TestRerouteCancelsOldTarget(t *testing.T) {
 	newRunner, runs, prompts := controlledRunner()
 	env := newChatTestEnv(t, orchestrationMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["a"],"reason":"arch"}`, nil
 		},
 		newRunner,
@@ -496,7 +496,7 @@ func runsFor(t *testing.T, runs chan *controlledRun) *controlledRun {
 func TestRerouteToLead(t *testing.T) {
 	newRunner, runs, prompts := controlledRunner()
 	env := newChatTestEnv(t, orchestrationMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["a"]}`, nil
 		},
 		newRunner,

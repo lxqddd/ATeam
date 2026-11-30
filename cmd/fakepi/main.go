@@ -16,6 +16,12 @@ type command struct {
 }
 
 func main() {
+	if path := os.Getenv("FAKEPI_START_LOG"); path != "" {
+		if file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			fmt.Fprintln(file, "start")
+			file.Close()
+		}
+	}
 	if len(os.Args) > 1 && os.Args[1] == "die" {
 		fmt.Fprintln(os.Stderr, "fakepi died on startup")
 		time.Sleep(50 * time.Millisecond)
@@ -39,6 +45,12 @@ func main() {
 		switch cmd.Type {
 		case "prompt":
 			respond(enc, cmd, true, "")
+			if crashPath := os.Getenv("FAKEPI_CRASH_ONCE"); crashPath != "" {
+				if _, err := os.Stat(crashPath); os.IsNotExist(err) {
+					_ = os.WriteFile(crashPath, nil, 0o600)
+					crashStream(enc)
+				}
+			}
 			if crash {
 				crashStream(enc)
 			}

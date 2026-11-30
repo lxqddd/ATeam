@@ -122,8 +122,9 @@ func main() {
 	usageService := api.NewUsageService(usageRepo)
 	piRuntime := api.NewPiRuntime(
 		dirs, agentRepo, providerRepo, conversationRepo, sessionState,
-		settingsRepo, secrets,
+		settingsRepo, secrets, logger,
 	)
+	defer piRuntime.Close()
 	responder := func(conversationID string) (string, error) {
 		conversation, err := conversationRepo.Get(conversationID)
 		if err != nil {
