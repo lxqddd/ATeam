@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,38 @@ func startFake(t *testing.T, args ...string) *Client {
 	}
 	t.Cleanup(func() { client.Close() })
 	return client
+}
+
+func TestStartDoesNotInheritParentEnv(t *testing.T) {
+	t.Setenv("ATEAM_PARENT_ONLY", "parent-only-value")
+	bin := buildFake(t)
+	client, err := Start(context.Background(), Spec{
+		Bin: bin,
+		Env: map[string]string{"PI_OFFLINE": "1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(bin + ".env.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	childEnv := string(data)
+	if strings.Contains(childEnv, "ATEAM_PARENT_ONLY=") {
+		t.Fatal("parent-only variable leaked into pi environment")
+	}
+	if !strings.Contains(childEnv, "PI_OFFLINE=1") {
+		t.Fatal("explicit environment variable missing")
+	}
+	for _, key := range []string{"PATH", "HOME"} {
+		if os.Getenv(key) != "" && !strings.Contains(childEnv, key+"=") {
+			t.Fatalf("%s missing from pi environment", key)
+		}
+	}
 }
 
 func TestExitErrorRedactsSecrets(t *testing.T) {
