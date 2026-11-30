@@ -58,6 +58,107 @@ func immediateRunner(text string) func(context.Context, string, string) (*agent.
 	}
 }
 
+func deltaRunner(
+	parts []string, settle bool,
+) func(context.Context, string, string) (*agent.Runner, func(), error) {
+	return func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, len(parts)+1)
+		for _, part := range parts {
+			events <- json.RawMessage(
+				`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"` +
+					part + `"}}`,
+			)
+		}
+		if settle {
+			events <- json.RawMessage(`{"type":"agent_settled"}`)
+		}
+		close(events)
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	}
+}
+
+func captureDeltas(svc *ChatService) (*[]Delta, *sync.Mutex, <-chan Message) {
+	deltas := &[]Delta{}
+	var mu sync.Mutex
+	done := make(chan Message, 4)
+	svc.emitFn = func(name string, data any) {
+		if name == "conversation:message-delta" {
+			mu.Lock()
+			*deltas = append(*deltas, data.(Delta))
+			mu.Unlock()
+		}
+		if message, ok := data.(Message); ok && message.Role == "agent" &&
+			message.Status != "streaming" {
+			done <- message
+		}
+	}
+	return deltas, &mu, done
+}
+
+func TestSendMessageBatchesStreamingDeltas(t *testing.T) {
+	const count = 200
+	parts := make([]string, count)
+	for i := range parts {
+		parts[i] = "x"
+	}
+	svc := newTestChatService(t, deltaRunner(parts, true))
+	deltas, mu, done := captureDeltas(svc)
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	var final Message
+	select {
+	case final = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for completion")
+	}
+
+	want := strings.Repeat("x", count)
+	if final.Content != want {
+		t.Fatalf("final content length = %d, want %d", len(final.Content), count)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*deltas) == 0 || len(*deltas) > count/10 {
+		t.Fatalf("emitted %d delta events for %d deltas", len(*deltas), count)
+	}
+	var merged strings.Builder
+	for _, delta := range *deltas {
+		merged.WriteString(delta.Delta)
+	}
+	if merged.String() != want {
+		t.Fatalf("streamed content mismatch: %d chars", merged.Len())
+	}
+}
+
+func TestErrorFlushesBatchedDeltas(t *testing.T) {
+	svc := newTestChatService(t, deltaRunner([]string{"a", "b", "c"}, false))
+	deltas, mu, done := captureDeltas(svc)
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	var final Message
+	select {
+	case final = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for error")
+	}
+	if final.Status != "error" || final.Content != "abc" {
+		t.Fatalf("unexpected final message: %#v", final)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var merged strings.Builder
+	for _, delta := range *deltas {
+		merged.WriteString(delta.Delta)
+	}
+	if merged.String() != "abc" {
+		t.Fatalf("streamed content = %q, want abc", merged.String())
+	}
+}
+
 func TestSendMessageStreamsAndCompletes(t *testing.T) {
 	svc := newTestChatService(t, immediateRunner("Hi"))
 

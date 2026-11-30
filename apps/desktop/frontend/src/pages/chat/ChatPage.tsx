@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AtSign,
   ChevronDown,
@@ -58,6 +59,8 @@ import { UsageDialog } from "./UsageDialog";
 
 const LEAD_AGENT_ID = "__lead__";
 const FALLBACK_CONVERSATION_ID = "__default__";
+const VIRTUAL_SCROLL_THRESHOLD = 300;
+const VIRTUAL_ROW_ESTIMATE = 120;
 
 type Member = Pick<Agent, "id" | "name" | "role" | "avatarPath">;
 
@@ -218,6 +221,15 @@ export function ChatPage() {
 
   const conversationID = routeConversationID ?? defaultConversationID;
   const transcriptView = useTranscriptView(conversationID);
+
+  const virtualized = messages.length > VIRTUAL_SCROLL_THRESHOLD;
+  const rowVirtualizer = useVirtualizer({
+    count: virtualized ? messages.length : 0,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => VIRTUAL_ROW_ESTIMATE,
+    overscan: 8,
+    getItemKey: (index) => messages[index]?.id ?? index,
+  });
 
   useEffect(() => {
     if (routeConversationID) return;
@@ -523,8 +535,13 @@ export function ChatPage() {
 
   useEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages.length, routingIDs]);
+    if (!list) return;
+    if (virtualized) {
+      rowVirtualizer.scrollToIndex(messages.length - 1, { align: "end" });
+      return;
+    }
+    list.scrollTop = list.scrollHeight;
+  }, [messages.length, routingIDs, virtualized, rowVirtualizer]);
 
   const mentionMatches = useMemo(() => {
     if (mentionQuery === null) return [];
@@ -798,6 +815,62 @@ export function ChatPage() {
     );
   }
 
+  function renderMessage(message: Message) {
+    if (message.role !== "user") return renderAgentMessage(message);
+    return (
+      <div key={message.id} className="flex flex-col items-end gap-1">
+        <div className="max-w-[min(640px,82%)] rounded-[14px_14px_4px_14px] bg-[var(--cd-chat-user-bg)] px-3.5 py-2 text-[14px] leading-[22px] text-ink">
+          <Collapsible content={message.content}>
+            <div className="whitespace-pre-wrap break-words">
+              {message.content}
+            </div>
+          </Collapsible>
+          {message.status === "pending" && (
+            <div className="mt-1 text-[11px] text-ink-subtle">
+              {t("chat.queued")}
+            </div>
+          )}
+        </div>
+        {routeBar(message)}
+        {rerouteFor === message.id && (
+          <div className="flex max-w-[70%] flex-wrap justify-end gap-1">
+            {members.map((member) => (
+              <button
+                key={member.id}
+                type="button"
+                className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                onClick={() => void reroute(message.id, member.id)}
+              >
+                {member.name}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              onClick={() => void reroute(message.id, LEAD_AGENT_ID)}
+            >
+              {t("chat.route.lead")}
+            </button>
+          </div>
+        )}
+        {message.status !== "streaming" && (
+          <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+            <CopyButton text={message.content} />
+            <button
+              type="button"
+              aria-label={t("chat.delete")}
+              className="flex items-center gap-1 hover:text-danger"
+              onClick={() => void remove(message.id)}
+            >
+              <Trash2 size={12} />
+              {t("common.delete")}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const lastUserMessageID = [...messages]
     .reverse()
     .find((message) => message.role === "user")?.id;
@@ -903,7 +976,8 @@ export function ChatPage() {
       <div
         ref={listRef}
         data-testid="message-list"
-        className="flex-1 space-y-4 overflow-y-auto px-6 py-4"
+        data-virtualized={virtualized ? "true" : undefined}
+        className="flex-1 overflow-y-auto px-6 py-4"
       >
         {loading && (
           <p className="text-center text-[12px] text-ink-subtle">
@@ -917,61 +991,31 @@ export function ChatPage() {
           />
         )}
 
-        {messages.map((message) =>
-          message.role === "user" ? (
-            <div key={message.id} className="flex flex-col items-end gap-1">
-              <div className="max-w-[min(640px,82%)] rounded-[14px_14px_4px_14px] bg-[var(--cd-chat-user-bg)] px-3.5 py-2 text-[14px] leading-[22px] text-ink">
-                <Collapsible content={message.content}>
-                  <div className="whitespace-pre-wrap break-words">
-                    {message.content}
-                  </div>
-                </Collapsible>
-                {message.status === "pending" && (
-                  <div className="mt-1 text-[11px] text-ink-subtle">
-                    {t("chat.queued")}
-                  </div>
-                )}
-              </div>
-              {routeBar(message)}
-              {rerouteFor === message.id && (
-                <div className="flex max-w-[70%] flex-wrap justify-end gap-1">
-                  {members.map((member) => (
-                    <button
-                      key={member.id}
-                      type="button"
-                      className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-                      onClick={() => void reroute(message.id, member.id)}
-                    >
-                      {member.name}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    className="rounded border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-                    onClick={() => void reroute(message.id, LEAD_AGENT_ID)}
-                  >
-                    {t("chat.route.lead")}
-                  </button>
+        {virtualized ? (
+          <div
+            className="relative w-full"
+            style={{ height: rowVirtualizer.getTotalSize() }}
+          >
+            {rowVirtualizer.getVirtualItems().map((item) => {
+              const message = messages[item.index];
+              if (!message) return null;
+              return (
+                <div
+                  key={message.id}
+                  data-index={item.index}
+                  ref={rowVirtualizer.measureElement}
+                  className="absolute left-0 top-0 w-full pb-4"
+                  style={{ transform: `translateY(${item.start}px)` }}
+                >
+                  {renderMessage(message)}
                 </div>
-              )}
-              {message.status !== "streaming" && (
-                <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
-                  <CopyButton text={message.content} />
-                  <button
-                    type="button"
-                    aria-label={t("chat.delete")}
-                    className="flex items-center gap-1 hover:text-danger"
-                    onClick={() => void remove(message.id)}
-                  >
-                    <Trash2 size={12} />
-                    {t("common.delete")}
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            renderAgentMessage(message)
-          ),
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {messages.map((message) => renderMessage(message))}
+          </div>
         )}
       </div>
 
