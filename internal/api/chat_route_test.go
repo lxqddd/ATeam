@@ -41,7 +41,7 @@ func routingMembers() []store.Agent {
 func newRoutingChatService(
 	t *testing.T,
 	members []store.Agent,
-	router func(context.Context, string) (string, error),
+	router func(context.Context, string, string) (string, error),
 	advances map[string]int64,
 ) (*ChatService, chan string) {
 	t.Helper()
@@ -131,7 +131,7 @@ func TestChatRoutesToDelegatedAgent(t *testing.T) {
 	var routing []RoutingEvent
 	svc, prompts := newRoutingChatService(
 		t, routingMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["a"],"reason":"涉及架构设计"}`, nil
 		},
 		advances,
@@ -193,7 +193,7 @@ func TestChatFallsBackToLeadWhenRouterFails(t *testing.T) {
 	advances := map[string]int64{}
 	svc, prompts := newRoutingChatService(
 		t, routingMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return "", errors.New("route timeout")
 		},
 		advances,
@@ -234,7 +234,7 @@ func TestChatFallsBackToLeadForInvalidTarget(t *testing.T) {
 	advances := map[string]int64{}
 	svc, _ := newRoutingChatService(
 		t, routingMembers(),
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["missing"]}`, nil
 		},
 		advances,
@@ -266,7 +266,7 @@ func TestChatSkipsRoutingWhenTeamHasNoMembers(t *testing.T) {
 	routeCalled := false
 	svc, _ := newRoutingChatService(
 		t, members,
-		func(context.Context, string) (string, error) {
+		func(context.Context, string, string) (string, error) {
 			routeCalled = true
 			return `{"action":"delegate","targets":["a"]}`, nil
 		},

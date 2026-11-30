@@ -28,7 +28,7 @@ type ChatOptions struct {
 		ctx context.Context, conversationID, agentID string,
 	) (*agent.Runner, func(), error)
 	Members           func(conversationID string) ([]store.Agent, error)
-	Router            func(ctx context.Context, prompt string) (string, error)
+	Router            func(ctx context.Context, conversationID, prompt string) (string, error)
 	Cursor            func(conversationID, agentID string) (int64, error)
 	Advance           func(conversationID, agentID string, seq int64) error
 	ResetSession      func(conversationID, agentID string) error
@@ -52,7 +52,7 @@ type ChatService struct {
 		ctx context.Context, conversationID, agentID string,
 	) (*agent.Runner, func(), error)
 	members           func(conversationID string) ([]store.Agent, error)
-	router            func(ctx context.Context, prompt string) (string, error)
+	router            func(ctx context.Context, conversationID, prompt string) (string, error)
 	cursor            func(conversationID, agentID string) (int64, error)
 	advance           func(conversationID, agentID string, seq int64) error
 	resetSession      func(conversationID, agentID string) error
@@ -449,7 +449,7 @@ func (s *ChatService) decideRoute(
 
 	ctx, cancel := context.WithTimeout(context.Background(), routeTimeout)
 	defer cancel()
-	reply, err := s.router(ctx, prompt)
+	reply, err := s.router(ctx, conversationID, prompt)
 	if err != nil {
 		return fallbackRoute("路由不可用，由主 Agent 回答", err)
 	}

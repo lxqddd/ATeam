@@ -109,7 +109,7 @@ func TestEndToEndTeamConversation(t *testing.T) {
 		Members: func(string) ([]store.Agent, error) {
 			return []store.Agent{createdAgent}, nil
 		},
-		Router: func(context.Context, string) (string, error) {
+		Router: func(context.Context, string, string) (string, error) {
 			return `{"action":"delegate","targets":["` + createdAgent.ID + `"],"reason":"架构"}`, nil
 		},
 		Cursor:  func(string, string) (int64, error) { return 0, nil },

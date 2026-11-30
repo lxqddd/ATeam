@@ -1,14 +1,208 @@
 package api
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 )
+
+type piRuntimeEnv struct {
+	runtime        *PiRuntime
+	conversationID string
+	agentID        string
+	modelID        string
+	settings       *store.SettingsRepo
+}
+
+func newPiRuntimeTestEnv(t *testing.T) *piRuntimeEnv {
+	t.Helper()
+	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := store.Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+
+	agents := store.NewAgentRepo(db)
+	providers := store.NewProviderRepo(db)
+	teams := store.NewTeamRepo(db)
+	conversations := store.NewConversationRepo(db)
+	state := store.NewSessionStateRepo(db)
+	settings := store.NewSettingsRepo(db)
+	secrets := secret.NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
+
+	provider, err := providers.CreateProvider(store.Provider{
+		Kind: "custom", ProviderKey: "fake", Name: "Fake",
+		BaseURL: "http://127.0.0.1:8099/v1", APIType: "openai-completions",
+		EnvVar: "ATEAM_PROVIDER_FAKE_KEY", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := secrets.SetKey(provider.ID, provider.ProviderKey, "sk-test"); err != nil {
+		t.Fatal(err)
+	}
+	model, err := providers.UpsertModel(store.Model{
+		ProviderID: provider.ID, ModelKey: "fake-model", DisplayName: "Fake Model",
+		ContextWindow: 128000, MaxTokens: 4096, Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentRow, err := agents.Create(store.Agent{
+		Name: "架构师", Role: "架构", SystemPrompt: "You are the architect.",
+		ModelID: model.ID, ThinkingLevel: "high", ToolsLevel: "readonly", Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := teams.Create(store.Team{Name: "Team", MemberIDs: []string{agentRow.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := conversations.Create(team.ID, "", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dirs := app.Dirs{
+		Root:     t.TempDir(),
+		Pi:       filepath.Join(t.TempDir(), "pi"),
+		Sessions: filepath.Join(t.TempDir(), "sessions"),
+	}
+	runtime := NewPiRuntime(
+		dirs, agents, providers, conversations, state, settings, secrets, testLogger(),
+	)
+	t.Cleanup(runtime.Close)
+	return &piRuntimeEnv{
+		runtime: runtime, conversationID: conversation.ID, agentID: agentRow.ID,
+		modelID: model.ID, settings: settings,
+	}
+}
+
+func TestPiRuntimeRestartsAfterCrash(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
+	startLog := filepath.Join(t.TempDir(), "starts.log")
+	t.Setenv("FAKEPI_START_LOG", startLog)
+	t.Setenv("FAKEPI_CRASH_ONCE", filepath.Join(t.TempDir(), "crashed"))
+	env := newPiRuntimeTestEnv(t)
+
+	runner, release, err := env.runtime.Runner(
+		context.Background(), env.conversationID, env.agentID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crashErr := runner.Run(context.Background(), "boom", func(agent.StreamEvent) {})
+	release()
+	if crashErr == nil {
+		t.Fatal("expected crash error")
+	}
+
+	retry, releaseAgain, err := env.runtime.Runner(
+		context.Background(), env.conversationID, env.agentID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply strings.Builder
+	runErr := retry.Run(context.Background(), "hello", func(event agent.StreamEvent) {
+		if event.Kind == agent.KindTextDelta {
+			reply.WriteString(event.Delta)
+		}
+	})
+	releaseAgain()
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if !strings.Contains(reply.String(), "Fake reply to: hello") {
+		t.Fatalf("unexpected retry reply: %q", reply.String())
+	}
+
+	data, err := os.ReadFile(startLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if starts := strings.Count(string(data), "start"); starts != 2 {
+		t.Fatalf("process starts = %d, want 2", starts)
+	}
+}
+
+func TestPiRuntimeReusesRouteProcess(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
+	startLog := filepath.Join(t.TempDir(), "starts.log")
+	t.Setenv("FAKEPI_START_LOG", startLog)
+	env := newPiRuntimeTestEnv(t)
+	if err := env.settings.Set("leadModelId", env.modelID); err != nil {
+		t.Fatal(err)
+	}
+
+	for i := 0; i < 2; i++ {
+		reply, err := env.runtime.Route(
+			context.Background(), env.conversationID, "who should answer?",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(reply, "Fake reply") {
+			t.Fatalf("unexpected route reply: %q", reply)
+		}
+	}
+
+	data, err := os.ReadFile(startLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if starts := strings.Count(string(data), "start"); starts != 1 {
+		t.Fatalf("route process starts = %d, want 1", starts)
+	}
+}
+
+func TestPiRuntimeReusesProcessAcrossMessages(t *testing.T) {
+	t.Setenv("ATEAM_PI_BIN", buildFakePi(t))
+	startLog := filepath.Join(t.TempDir(), "starts.log")
+	t.Setenv("FAKEPI_START_LOG", startLog)
+	env := newPiRuntimeTestEnv(t)
+
+	for i := 0; i < 2; i++ {
+		runner, release, err := env.runtime.Runner(
+			context.Background(), env.conversationID, env.agentID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reply strings.Builder
+		runErr := runner.Run(context.Background(), "hello", func(event agent.StreamEvent) {
+			if event.Kind == agent.KindTextDelta {
+				reply.WriteString(event.Delta)
+			}
+		})
+		release()
+		if runErr != nil {
+			t.Fatal(runErr)
+		}
+		if !strings.Contains(reply.String(), "Fake reply to: hello") {
+			t.Fatalf("unexpected reply: %q", reply.String())
+		}
+	}
+
+	data, err := os.ReadFile(startLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if starts := strings.Count(string(data), "start"); starts != 1 {
+		t.Fatalf("process starts = %d, want 1", starts)
+	}
+}
 
 func TestPiRuntimeBuildSpec(t *testing.T) {
 	t.Setenv("ATEAM_PI_BIN", "/tmp/fake-pi")
@@ -69,7 +263,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 		Pi:       filepath.Join(t.TempDir(), "pi"),
 		Sessions: filepath.Join(t.TempDir(), "sessions"),
 	}
-	runtime := NewPiRuntime(dirs, agents, providers, conversations, state, settings, secrets)
+	runtime := NewPiRuntime(dirs, agents, providers, conversations, state, settings, secrets, testLogger())
 
 	spec, err := runtime.buildSpec(conversation.ID, agentRow.ID)
 	if err != nil {

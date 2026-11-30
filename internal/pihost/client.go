@@ -72,6 +72,32 @@ func (c *Client) Events() <-chan wireEvent {
 	return c.events
 }
 
+func (c *Client) Done() <-chan struct{} {
+	return c.done
+}
+
+func (c *Client) WaitSettled(ctx context.Context) error {
+	for {
+		select {
+		case raw, ok := <-c.events:
+			if !ok {
+				return errors.New("pi process exited")
+			}
+			var envelope struct {
+				Type string `json:"type"`
+			}
+			if err := json.Unmarshal(raw, &envelope); err != nil {
+				continue
+			}
+			if envelope.Type == "agent_settled" {
+				return nil
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func (c *Client) ExitError() error {
 	c.mu.Lock()
 	err := c.err
