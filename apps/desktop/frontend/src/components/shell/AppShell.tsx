@@ -1,4 +1,4 @@
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { Panel } from "./Panel";
 import { Rail } from "./Rail";
 import { TitleBar } from "./TitleBar";
@@ -15,12 +15,40 @@ const meta: Record<string, { title: string; panel: string }> = {
 };
 
 const settingsNav = [
-  "shell.settings.appearance",
-  "shell.settings.lead",
-  "shell.settings.data",
-  "shell.settings.diagnostics",
-  "shell.settings.about",
+  { id: "appearance", key: "shell.settings.appearance" },
+  { id: "lead", key: "shell.settings.lead" },
+  { id: "data", key: "shell.settings.data" },
+  { id: "diagnostics", key: "shell.settings.diagnostics" },
+  { id: "about", key: "shell.settings.about" },
 ];
+
+function SettingsNav() {
+  const { t } = useI18n();
+  const navigate = useNavigate();
+  const hash = useLocation().hash;
+  const activeID = hash ? hash.slice(1) : "appearance";
+
+  return (
+    <nav className="flex flex-col gap-1 px-1 py-1">
+      {settingsNav.map(({ id, key }) => (
+        <button
+          key={id}
+          type="button"
+          aria-current={activeID === id ? "true" : undefined}
+          className={[
+            "rounded-[10px] px-2 py-1.5 text-left text-[13px]",
+            activeID === id
+              ? "bg-[var(--cd-color-nav-bg)] text-ink"
+              : "text-ink-muted hover:bg-[var(--cd-color-nav-bg)]",
+          ].join(" ")}
+          onClick={() => navigate(`/settings#${id}`)}
+        >
+          {t(key)}
+        </button>
+      ))}
+    </nav>
+  );
+}
 
 function PanelBody({ path }: { path: string }) {
   const { t } = useI18n();
@@ -28,18 +56,7 @@ function PanelBody({ path }: { path: string }) {
     return <ConversationsPanel />;
   }
   if (path === "/settings") {
-    return (
-      <nav className="flex flex-col gap-1 px-1 py-1">
-        {settingsNav.map((key) => (
-          <div
-            key={key}
-            className="rounded-[10px] px-2 py-1.5 text-[13px] text-ink-muted"
-          >
-            {t(key)}
-          </div>
-        ))}
-      </nav>
-    );
+    return <SettingsNav />;
   }
 
   const empty =

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FolderOpen, Package, Stethoscope } from "lucide-react";
+import { FolderOpen, Package } from "lucide-react";
 import * as DataService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/dataservice";
 import { useI18n } from "../../lib/useI18n";
 
@@ -9,21 +9,21 @@ function errorText(cause: unknown): string {
 
 export function DataSettings() {
   const { t } = useI18n();
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  async function run(action: string, task: () => Promise<string>) {
-    setBusy(action);
+  async function runExport() {
+    setBusy(true);
     setError("");
     setNotice("");
     try {
-      const result = await task();
+      const result = await DataService.ExportData();
       if (result) setNotice(t("data.exported", { path: result }));
     } catch (cause) {
       setError(errorText(cause));
     } finally {
-      setBusy("");
+      setBusy(false);
     }
   }
 
@@ -43,7 +43,7 @@ export function DataSettings() {
         <button
           type="button"
           className="flex items-center gap-1 rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-40"
-          disabled={busy !== ""}
+          disabled={busy}
           onClick={() => {
             setError("");
             setNotice("");
@@ -58,22 +58,11 @@ export function DataSettings() {
         <button
           type="button"
           className="flex items-center gap-1 rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-40"
-          disabled={busy !== ""}
-          onClick={() => void run("export", () => DataService.ExportData())}
+          disabled={busy}
+          onClick={() => void runExport()}
         >
           <Package size={13} />
-          {busy === "export" ? t("data.exporting") : t("data.export")}
-        </button>
-        <button
-          type="button"
-          className="flex items-center gap-1 rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-40"
-          disabled={busy !== ""}
-          onClick={() =>
-            void run("diagnostics", () => DataService.ExportDiagnostics())
-          }
-        >
-          <Stethoscope size={13} />
-          {busy === "diagnostics" ? t("data.generating") : t("data.diagnostics")}
+          {busy ? t("data.exporting") : t("data.export")}
         </button>
       </div>
       <p className="text-[11px] text-ink-subtle">

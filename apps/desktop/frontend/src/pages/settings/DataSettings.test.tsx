@@ -23,7 +23,7 @@ beforeEach(() => {
 });
 
 describe("DataSettings", () => {
-  it("opens the data directory and exports archives", async () => {
+  it("opens the data directory and exports the archive", async () => {
     const user = userEvent.setup();
     render(<DataSettings />);
 
@@ -34,12 +34,6 @@ describe("DataSettings", () => {
     expect(mocks.exportData).toHaveBeenCalled();
     expect(
       await screen.findByText(/已导出到 \/tmp\/ateam-export\.zip/),
-    ).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /导出诊断包/ }));
-    expect(mocks.exportDiagnostics).toHaveBeenCalled();
-    expect(
-      await screen.findByText(/已导出到 \/tmp\/ateam-diagnostics\.zip/),
     ).toBeInTheDocument();
   });
 
