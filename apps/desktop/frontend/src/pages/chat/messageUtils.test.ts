@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "../../../bindings/github.com/lxqddd/ATeam/internal/chat/models";
 import {
+  agentDisplayName,
   errorText,
+  LEAD_AGENT_ID,
   parseTimestamp,
   thinkingFromMessage,
   toMessage,
@@ -134,5 +136,24 @@ describe("thinkingFromMessage", () => {
 
   it("returns an empty string for malformed JSON", () => {
     expect(thinkingFromMessage(message({ contentJson: "{" }))).toBe("");
+  });
+});
+
+describe("agentDisplayName", () => {
+  const t = (key: string) => key;
+
+  it("labels the lead and missing ids as the lead", () => {
+    expect(agentDisplayName(new Map(), undefined, t)).toBe("chat.route.lead");
+    expect(agentDisplayName(new Map(), LEAD_AGENT_ID, t)).toBe(
+      "chat.route.lead",
+    );
+  });
+
+  it("uses the member name and falls back for unknown members", () => {
+    const members = new Map([
+      ["a1", { id: "a1", name: "Ada", role: "dev", avatarPath: "" }],
+    ]);
+    expect(agentDisplayName(members, "a1", t)).toBe("Ada");
+    expect(agentDisplayName(members, "ghost", t)).toBe("chat.unknownMember");
   });
 });

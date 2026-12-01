@@ -1,11 +1,22 @@
 import type { Message } from "../../../bindings/github.com/lxqddd/ATeam/internal/chat/models";
 import type { MessagePart, MessagePayload } from "../../lib/events";
+import type { Member } from "./types";
 
 export const LEAD_AGENT_ID = "__lead__";
 export const FALLBACK_CONVERSATION_ID = "__default__";
 
 export function errorText(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** Display name for an agent id: the lead or an unknown id falls back. */
+export function agentDisplayName(
+  memberByID: Map<string, Member>,
+  agentID: string | undefined,
+  t: (key: string) => string,
+): string {
+  if (!agentID || agentID === LEAD_AGENT_ID) return t("chat.route.lead");
+  return memberByID.get(agentID)?.name ?? t("chat.unknownMember");
 }
 
 export function parseTimestamp(value?: string): number | undefined {
