@@ -12,6 +12,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/chat"
 	"github.com/lxqddd/ATeam/internal/media"
 	"github.com/lxqddd/ATeam/internal/piruntime"
 	"github.com/lxqddd/ATeam/internal/secret"
@@ -177,7 +178,7 @@ func main() {
 		}
 		return members, nil
 	}
-	chat := api.NewChatService(api.ChatOptions{
+	chatService := chat.NewChatService(chat.ChatOptions{
 		Messages:          messages,
 		Conversations:     conversationRepo,
 		ConversationID:    "__default__",
@@ -220,7 +221,7 @@ func main() {
 
 	// Queued messages live only in memory, so a pending user message at startup
 	// lost its queue when the previous process exited; reopen it for resend.
-	if count, err := chat.RecoverPendingMessages(); err != nil {
+	if count, err := chatService.RecoverPendingMessages(); err != nil {
 		logger.Warn("failed to recover queued messages", "error", err)
 	} else if count > 0 {
 		logger.Info("marked queued messages as failed", "count", count)
@@ -234,7 +235,7 @@ func main() {
 		application.NewService(agentService),
 		application.NewService(teamService),
 		application.NewService(conversationService),
-		application.NewService(chat),
+		application.NewService(chatService),
 		application.NewService(toolService),
 		application.NewService(usageService),
 		application.NewServiceWithOptions(avatars, application.ServiceOptions{

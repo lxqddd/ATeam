@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
 }));
 
-vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice", () => ({
+vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/chat/chatservice", () => ({
   DefaultConversationID: mocks.defaultConversationID,
   GetMessages: mocks.getMessages,
   SendMessage: mocks.sendMessage,

@@ -1,4 +1,4 @@
-package api
+package chat
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lxqddd/ATeam/internal/agent"
+	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/store"
 )
 
@@ -60,8 +61,8 @@ func TestEndToEndTeamConversation(t *testing.T) {
 	}
 
 	agents := store.NewAgentRepo(db)
-	agentService := NewAgentService(agents, providers, t.TempDir())
-	createdAgent, err := agentService.CreateAgent(AgentInput{
+	agentService := api.NewAgentService(agents, providers, t.TempDir())
+	createdAgent, err := agentService.CreateAgent(api.AgentInput{
 		Name: "Alice", Role: "架构师", ModelID: model.ID, Enabled: true,
 	})
 	if err != nil {
@@ -69,8 +70,8 @@ func TestEndToEndTeamConversation(t *testing.T) {
 	}
 
 	teams := store.NewTeamRepo(db)
-	teamService := NewTeamService(teams, agents, store.NewConversationRepo(db))
-	team, err := teamService.CreateTeam(TeamInput{
+	teamService := api.NewTeamService(teams, agents, store.NewConversationRepo(db))
+	team, err := teamService.CreateTeam(api.TeamInput{
 		Name: "Team", MemberIDs: []string{createdAgent.ID},
 	})
 	if err != nil {
@@ -78,7 +79,7 @@ func TestEndToEndTeamConversation(t *testing.T) {
 	}
 
 	conversations := store.NewConversationRepo(db)
-	conversationService := NewConversationService(conversations, teams)
+	conversationService := api.NewConversationService(conversations, teams)
 	workspace := t.TempDir()
 	conversation, err := conversationService.CreateConversation(
 		team.ID, workspace,

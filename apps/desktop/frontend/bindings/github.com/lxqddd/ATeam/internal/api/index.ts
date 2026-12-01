@@ -3,7 +3,6 @@
 
 import * as AgentService from "./agentservice.js";
 import * as BackgroundService from "./backgroundservice.js";
-import * as ChatService from "./chatservice.js";
 import * as ConversationService from "./conversationservice.js";
 import * as DataService from "./dataservice.js";
 import * as ProviderService from "./providerservice.js";
@@ -14,7 +13,6 @@ import * as UsageService from "./usageservice.js";
 export {
     AgentService,
     BackgroundService,
-    ChatService,
     ConversationService,
     DataService,
     ProviderService,
@@ -28,9 +26,6 @@ export type {
     AgentInput,
     BackgroundState,
     ConversationView,
-    Message,
-    MessageRoute,
-    MessageUsage,
     ModelInput,
     ProviderInput,
     ProviderTestResult,

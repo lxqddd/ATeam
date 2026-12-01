@@ -66,14 +66,15 @@ ATeam 是一个本地优先的多 Agent 协作工作台。用户在桌面应用�
 │        │ bindings（请求）  ▲ events（流式）     │
 │        ▼                  │                   │
 │  Go 内核                                      │
-│  ├─ api        Wails 绑定服务                 │
-│  ├─ domain     Agent/Team/Conversation/...    │
-│  ├─ store      SQLite + 迁移                  │
+│  ├─ api        Wails 绑定服务与 DTO            │
+│  ├─ store      SQLite、迁移与领域结构体          │
 │  ├─ secret     auth.json / 0600                │
 │  ├─ providers  预设目录、models.json 生成       │
 │  ├─ agent      人设与增量上下文组装             │
 │  ├─ router     主 Agent 路由决策               │
-│  ├─ pihost     pi RPC 进程池与事件归一化        │
+│  ├─ piruntime  pi 运行时装配与进程池            │
+│  ├─ pihost     pi RPC 进程客户端与事件归一化     │
+│  ├─ chat       聊天编排、流式事件与转录          │
 │  └─ media      头像/背景图存储与读取            │
 │        │ JSONL stdin/stdout                   │
 │        ▼                                      │
