@@ -621,6 +621,15 @@ export function ChatPage() {
     }
   }
 
+  async function resend(messageID: string) {
+    setError("");
+    try {
+      await ChatService.ResendMessage(messageID);
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  }
+
   async function remove(messageID: string) {
     setError("");
     try {
@@ -830,6 +839,9 @@ export function ChatPage() {
               {t("chat.queued")}
             </div>
           )}
+          {message.status === "error" && message.error && (
+            <div className="mt-1 text-[11px] text-danger">{message.error}</div>
+          )}
         </div>
         {routeBar(message)}
         {rerouteFor === message.id && (
@@ -855,6 +867,17 @@ export function ChatPage() {
         )}
         {message.status !== "streaming" && (
           <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+            {message.status === "error" && (
+              <button
+                type="button"
+                aria-label={t("chat.resend")}
+                className="flex items-center gap-1 hover:text-ink"
+                onClick={() => void resend(message.id)}
+              >
+                <RotateCcw size={12} />
+                {t("chat.resend")}
+              </button>
+            )}
             <CopyButton text={message.content} />
             <button
               type="button"

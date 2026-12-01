@@ -152,6 +152,20 @@ func (r *MessageRepo) UpdateParts(
 	return err
 }
 
+// FailPendingUserMessages marks user messages that never started as failed,
+// for example when a queued message lost its in-memory queue to a restart.
+func (r *MessageRepo) FailPendingUserMessages(reason string) (int64, error) {
+	result, err := r.db.Exec(
+		`UPDATE messages SET status='error', error=?, updated_at=?
+		 WHERE role='user' AND status='pending'`,
+		reason, time.Now().UTC().Format(time.RFC3339),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (r *MessageRepo) SoftDelete(id string) error {
 	_, err := r.db.Exec(
 		`UPDATE messages SET status='deleted', updated_at=? WHERE id=?`,

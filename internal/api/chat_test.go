@@ -322,6 +322,90 @@ func TestStopMessageReleasesRunnerBeforeStats(t *testing.T) {
 	}
 }
 
+func TestRecoverPendingMessagesFailsQueuedUserMessages(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	pending, err := svc.messages.Create("__default__", "user", "", "queued text", "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done, err := svc.messages.Create("__default__", "user", "", "delivered text", "done")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	count, err := svc.RecoverPendingMessages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("recovered = %d, want 1", count)
+	}
+	recovered, err := svc.messages.Get(pending.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Status != "error" || !strings.Contains(recovered.Error, "排队") {
+		t.Fatalf("queued message was not failed: %#v", recovered)
+	}
+	untouched, err := svc.messages.Get(done.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if untouched.Status != "done" || untouched.Error != "" {
+		t.Fatalf("finished message was changed: %#v", untouched)
+	}
+
+	count, err = svc.RecoverPendingMessages()
+	if err != nil || count != 0 {
+		t.Fatalf("second recovery = %d, %v; want 0, nil", count, err)
+	}
+}
+
+func TestResendMessageRunsFailedUserMessage(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	doneEvent := make(chan Message, 4)
+	svc.emitFn = func(_ string, data any) {
+		if message, ok := data.(Message); ok &&
+			message.Role == "agent" && message.Status == "done" {
+			doneEvent <- message
+		}
+	}
+	pending, err := svc.messages.Create("__default__", "user", "", "please retry", "pending")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RecoverPendingMessages(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.ResendMessage(pending.ID); err != nil {
+		t.Fatal(err)
+	}
+	reply := waitMessage(t, doneEvent)
+	if reply.Content != "Hi" {
+		t.Fatalf("unexpected reply: %#v", reply)
+	}
+
+	messages, err := svc.GetMessages("__default__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 2 {
+		t.Fatalf("got %d messages, want 2", len(messages))
+	}
+	if messages[0].Role != "user" || messages[0].Status != "done" ||
+		messages[0].Error != "" || messages[0].Content != "please retry" {
+		t.Fatalf("user message was not reopened: %#v", messages[0])
+	}
+	if messages[1].Role != "agent" || messages[1].Content != "Hi" {
+		t.Fatalf("agent reply missing: %#v", messages[1])
+	}
+
+	if err := svc.ResendMessage(pending.ID); err == nil {
+		t.Fatal("expected resend of a finished message to fail")
+	}
+}
+
 func TestSendMessageSetsConversationTitle(t *testing.T) {
 	svc := newTestChatService(t, immediateRunner("Hi"))
 	if err := svc.conversations.Rename("__default__", ""); err != nil {

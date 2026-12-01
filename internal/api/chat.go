@@ -19,6 +19,8 @@ const (
 	leadAgentID  = "__lead__"
 )
 
+const queuedInterruptedError = "应用退出时该消息仍在排队，未被执行，请重新发送"
+
 type ChatOptions struct {
 	Messages       *store.MessageRepo
 	Conversations  *store.ConversationRepo
@@ -234,6 +236,13 @@ func (s *ChatService) GetMessages(conversationID string) ([]Message, error) {
 
 func (s *ChatService) DefaultConversationID() string {
 	return s.conversationID
+}
+
+// RecoverPendingMessages fails user messages that were still queued when the
+// previous process exited: their in-memory queue is gone, so leaving them
+// pending would strand them behind a permanent "queued" label.
+func (s *ChatService) RecoverPendingMessages() (int64, error) {
+	return s.messages.FailPendingUserMessages(queuedInterruptedError)
 }
 
 func (s *ChatService) routingEnabled() bool {
@@ -964,6 +973,48 @@ func (s *ChatService) RetryMessage(messageID string) error {
 	s.emitFn("conversation:message-updated", toAPIMessage(message))
 	s.launchReply(round, message, message.AgentID, user.Content)
 	s.finishPending(round)
+	return nil
+}
+
+// ResendMessage reruns a user message whose queued round was lost. The same
+// message is reopened so the transcript keeps a single copy of it.
+func (s *ChatService) ResendMessage(messageID string) error {
+	message, err := s.messages.Get(messageID)
+	if err != nil {
+		return fmt.Errorf("message not found: %s", messageID)
+	}
+	if message.Role != "user" {
+		return fmt.Errorf("only user messages can be resent")
+	}
+	if message.Status != "error" {
+		return fmt.Errorf("message is not resendable: %s", message.Status)
+	}
+	if strings.TrimSpace(message.Content) == "" {
+		return fmt.Errorf("message is empty")
+	}
+	conversationID := message.ConversationID
+
+	s.mu.Lock()
+	if s.rounds[conversationID] != nil {
+		s.mu.Unlock()
+		return fmt.Errorf("conversation is busy")
+	}
+	if err := s.messages.Update(message.ID, message.Content, "done", ""); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	round := newRound(conversationID, message, message.Content, nil)
+	s.rounds[conversationID] = round
+	message.Status = "done"
+	message.Error = ""
+	s.mu.Unlock()
+
+	s.emitFn("conversation:message-updated", toAPIMessage(message))
+	if s.routingEnabled() {
+		go s.beginRound(round)
+	} else {
+		s.beginRound(round)
+	}
 	return nil
 }
 
