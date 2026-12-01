@@ -109,6 +109,7 @@ export const enUS: Dictionary = {
   "agents.dialog.selectAvatar": "Choose avatar",
   "agents.dialog.clear": "Clear",
   "agents.dialog.avatarHint": "Save first to set an avatar",
+  "agents.dialog.avatarSizeHint": "PNG, JPEG or WebP, up to 2MB",
   "agents.dialog.name": "Name",
   "agents.dialog.namePlaceholder": "e.g. Architect",
   "agents.dialog.role": "Role",

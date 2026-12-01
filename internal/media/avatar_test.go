@@ -85,6 +85,54 @@ func TestSaveAvatarReplacesOldFile(t *testing.T) {
 	}
 }
 
+// writePaddedTestImage writes a valid PNG whose file size is exactly size
+// bytes. Trailing zero padding after the PNG IEND chunk is ignored by the
+// decoder, so the file is still a decodable image.
+func writePaddedTestImage(t *testing.T, dir string, size int64) string {
+	t.Helper()
+	path := writeTestImage(t, dir)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > size {
+		t.Fatalf("base image is %d bytes, larger than target size %d", info.Size(), size)
+	}
+	if err := os.Truncate(path, size); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestSaveAvatarRejectsImageAboveTwoMegabytes(t *testing.T) {
+	source := writePaddedTestImage(t, t.TempDir(), 2<<20+1)
+	dir := filepath.Join(t.TempDir(), "avatars")
+
+	_, err := SaveAvatar(dir, "agent-1", source)
+	if err == nil {
+		t.Fatal("expected an image above 2MB to be rejected")
+	}
+	if !strings.Contains(err.Error(), "2MB") {
+		t.Fatalf("error should state the 2MB limit: %v", err)
+	}
+	files, globErr := filepath.Glob(filepath.Join(dir, "agent-1-*.png"))
+	if globErr != nil {
+		t.Fatal(globErr)
+	}
+	if len(files) != 0 {
+		t.Fatalf("rejected avatar left files behind: %v", files)
+	}
+}
+
+func TestSaveAvatarAcceptsImageAtTwoMegabyteLimit(t *testing.T) {
+	source := writePaddedTestImage(t, t.TempDir(), 2<<20)
+	dir := filepath.Join(t.TempDir(), "avatars")
+
+	if _, err := SaveAvatar(dir, "agent-1", source); err != nil {
+		t.Fatalf("an image of exactly 2MB should be accepted: %v", err)
+	}
+}
+
 func TestSaveAvatarRejectsNonImage(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "not-image.txt")
 	if err := os.WriteFile(path, []byte("hello"), 0o644); err != nil {

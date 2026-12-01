@@ -15,7 +15,7 @@ import (
 )
 
 const avatarSize = 256
-const maxAvatarSourceBytes = 10 << 20
+const maxAvatarSourceBytes = 2 << 20
 
 func SaveAvatar(dir, agentID, sourcePath string) (string, error) {
 	if strings.TrimSpace(agentID) == "" {
@@ -26,7 +26,9 @@ func SaveAvatar(dir, agentID, sourcePath string) (string, error) {
 		return "", err
 	}
 	if info.Size() > maxAvatarSourceBytes {
-		return "", fmt.Errorf("avatar image is too large")
+		return "", fmt.Errorf(
+			"avatar image is too large (limit %dMB)", maxAvatarSourceBytes>>20,
+		)
 	}
 
 	source, err := os.Open(sourcePath)

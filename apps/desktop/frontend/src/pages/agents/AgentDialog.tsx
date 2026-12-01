@@ -155,6 +155,9 @@ export function AgentDialog({
               )}
             </div>
           </div>
+          <p className="mt-1 text-[11px] text-ink-subtle">
+            {t("agents.dialog.avatarSizeHint")}
+          </p>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="block text-[12px] text-ink-muted">

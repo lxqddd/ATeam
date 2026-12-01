@@ -109,6 +109,7 @@ export const zhCN: Dictionary = {
   "agents.dialog.selectAvatar": "选择头像",
   "agents.dialog.clear": "清除",
   "agents.dialog.avatarHint": "保存后可设置头像",
+  "agents.dialog.avatarSizeHint": "支持 PNG、JPEG 或 WebP，最大 2MB",
   "agents.dialog.name": "名字",
   "agents.dialog.namePlaceholder": "例如：架构师",
   "agents.dialog.role": "角色",
