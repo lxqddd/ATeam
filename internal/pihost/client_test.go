@@ -305,3 +305,22 @@ func TestReadLineHandlesLargeLines(t *testing.T) {
 		t.Fatalf("line length = %d, want %d", len(line), len(long))
 	}
 }
+
+func TestStderrTailRedactsSecretsBeforeTruncation(t *testing.T) {
+	const secret = "sk-test-secret-1234567890"
+	tail := &stderrTail{secrets: []string{secret}}
+	padding := strings.Repeat("x", maxStderrBytes-len(secret))
+	if _, err := tail.Write([]byte(secret + padding)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tail.Write([]byte("tail")); err != nil {
+		t.Fatal(err)
+	}
+	got := tail.String()
+	if strings.Contains(got, secret) || strings.Contains(got, secret[len(secret)/2:]) {
+		t.Fatalf("secret fragment leaked after truncation: %q", got)
+	}
+	if !strings.Contains(got, "tail") {
+		t.Fatalf("latest stderr content lost: %q", got)
+	}
+}

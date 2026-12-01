@@ -55,7 +55,7 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr := &stderrTail{}
+	stderr := &stderrTail{secrets: sensitiveEnvValues(spec.Env)}
 	cmd.Stderr = stderr
 	configureCommand(cmd)
 	if err := cmd.Start(); err != nil {
@@ -70,7 +70,7 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 		done:      make(chan struct{}),
 		closing:   make(chan struct{}),
 		stderr:    stderr,
-		secrets:   sensitiveEnvValues(spec.Env),
+		secrets:   stderr.secrets,
 	}
 	go client.run(stdout)
 	return client, nil
@@ -282,14 +282,18 @@ func readLine(reader *bufio.Reader) ([]byte, error) {
 }
 
 type stderrTail struct {
-	mu   sync.Mutex
-	data []byte
+	mu      sync.Mutex
+	data    []byte
+	secrets []string
 }
 
 func (s *stderrTail) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data = append(s.data, p...)
+	// Redact before trimming: truncation must never split a secret, or the
+	// surviving fragment would no longer match and leak in ExitError.
+	s.data = []byte(redactSecrets(string(s.data), s.secrets))
 	if over := len(s.data) - maxStderrBytes; over > 0 {
 		s.data = append([]byte(nil), s.data[over:]...)
 	}
