@@ -43,6 +43,7 @@ func TestPiPoolCloseStopsProcesses(t *testing.T) {
 	client, release, err := pool.Acquire(
 		context.Background(),
 		piPoolKey{ConversationID: "c1", AgentID: "a1"},
+		"sig",
 		fakeStarter(bin, &starts),
 	)
 	if err != nil {
@@ -66,7 +67,7 @@ func TestPiPoolEvictsProcess(t *testing.T) {
 	key := piPoolKey{ConversationID: "c1", AgentID: "a1"}
 
 	client, release, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestPiPoolEvictsProcess(t *testing.T) {
 	release()
 
 	_, releaseAgain, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +100,7 @@ func TestPiPoolRestartsExitedProcess(t *testing.T) {
 	key := piPoolKey{ConversationID: "c1", AgentID: "a1"}
 
 	client, release, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -109,7 +110,7 @@ func TestPiPoolRestartsExitedProcess(t *testing.T) {
 	release()
 
 	restarted, releaseAgain, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +138,7 @@ func TestPiPoolBlocksBeyondConcurrencyLimit(t *testing.T) {
 	_, releaseFirst, err := pool.Acquire(
 		context.Background(),
 		piPoolKey{ConversationID: "c1", AgentID: "a1"},
+		"sig",
 		fakeStarter(bin, &starts),
 	)
 	if err != nil {
@@ -148,6 +150,7 @@ func TestPiPoolBlocksBeyondConcurrencyLimit(t *testing.T) {
 		_, release, err := pool.Acquire(
 			context.Background(),
 			piPoolKey{ConversationID: "c2", AgentID: "a2"},
+			"sig",
 			fakeStarter(bin, &starts),
 		)
 		if err != nil {
@@ -180,7 +183,7 @@ func TestPiPoolReclaimsIdleProcessAfterTTL(t *testing.T) {
 	key := piPoolKey{ConversationID: "c1", AgentID: "a1"}
 
 	client, release, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +197,7 @@ func TestPiPoolReclaimsIdleProcessAfterTTL(t *testing.T) {
 	}
 
 	_, releaseAgain, err := pool.Acquire(
-		context.Background(), key, fakeStarter(bin, &starts),
+		context.Background(), key, "sig", fakeStarter(bin, &starts),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +217,7 @@ func TestPiPoolReusesProcessForKey(t *testing.T) {
 
 	for i := 0; i < 2; i++ {
 		client, release, err := pool.Acquire(
-			context.Background(), key, fakeStarter(bin, &starts),
+			context.Background(), key, "sig", fakeStarter(bin, &starts),
 		)
 		if err != nil {
 			t.Fatal(err)
@@ -226,5 +229,40 @@ func TestPiPoolReusesProcessForKey(t *testing.T) {
 	}
 	if starts.Load() != 1 {
 		t.Fatalf("starts = %d, want 1", starts.Load())
+	}
+}
+
+func TestPiPoolRestartsWhenSignatureChanges(t *testing.T) {
+	bin := buildFakePi(t)
+	var starts atomic.Int32
+	pool := newPiPool(6, time.Minute, testLogger())
+	t.Cleanup(pool.Close)
+	key := piPoolKey{ConversationID: "c1", AgentID: "a1"}
+
+	client, release, err := pool.Acquire(
+		context.Background(), key, "one", fakeStarter(bin, &starts),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	restarted, releaseAgain, err := pool.Acquire(
+		context.Background(), key, "two", fakeStarter(bin, &starts),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releaseAgain()
+	if restarted == client {
+		t.Fatal("process with a stale configuration was reused")
+	}
+	select {
+	case <-client.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("stale process was not closed")
+	}
+	if starts.Load() != 2 {
+		t.Fatalf("starts = %d, want 2 after signature change", starts.Load())
 	}
 }

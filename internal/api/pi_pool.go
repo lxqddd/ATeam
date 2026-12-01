@@ -18,9 +18,10 @@ type piPoolKey struct {
 }
 
 type piPoolEntry struct {
-	client   *pihost.Client
-	lastUsed time.Time
-	busy     bool
+	client    *pihost.Client
+	signature string
+	lastUsed  time.Time
+	busy      bool
 }
 
 type piPool struct {
@@ -98,6 +99,7 @@ func (p *piPool) sweep(now time.Time) {
 func (p *piPool) Acquire(
 	ctx context.Context,
 	key piPoolKey,
+	signature string,
 	start func(context.Context) (*pihost.Client, error),
 ) (*pihost.Client, func(), error) {
 	select {
@@ -120,30 +122,37 @@ func (p *piPool) Acquire(
 		p.mu.Unlock()
 		return p.acquireEphemeral(ctx, start)
 	}
-	if entry != nil && !clientClosed(entry.client) && !entry.busy {
+	if entry != nil && !clientClosed(entry.client) && entry.busy {
+		// The process is serving another message; leave it alone.
+		p.mu.Unlock()
+		return p.acquireEphemeral(ctx, start)
+	}
+	if entry != nil && !clientClosed(entry.client) && entry.signature == signature {
 		entry.busy = true
 		entry.lastUsed = time.Now()
 		p.mu.Unlock()
 		p.logger.Debug("pi process reused", "conversation", key.ConversationID, "agent", key.AgentID)
 		return entry.client, p.releaseKey(key, entry.client), nil
 	}
-	if entry != nil && entry.busy && !clientClosed(entry.client) {
-		p.mu.Unlock()
-		return p.acquireEphemeral(ctx, start)
-	}
-	var dead *pihost.Client
+	var stale *pihost.Client
+	staleAlive := false
 	if entry != nil {
 		delete(p.entries, key)
-		dead = entry.client
+		stale = entry.client
+		staleAlive = !clientClosed(stale)
 	}
-	placeholder := &piPoolEntry{busy: true}
+	placeholder := &piPoolEntry{signature: signature, busy: true}
 	p.entries[key] = placeholder
 	p.mu.Unlock()
 
-	if dead != nil {
-		_ = dead.Close()
+	if stale != nil {
+		_ = stale.Close()
+		reason := "pi process exited; restarting"
+		if staleAlive {
+			reason = "pi process configuration changed; restarting"
+		}
 		p.logger.Info(
-			"pi process exited; restarting",
+			reason,
 			"conversation", key.ConversationID, "agent", key.AgentID,
 		)
 	}
@@ -167,7 +176,9 @@ func (p *piPool) Acquire(
 		<-p.slots
 		return nil, nil, errPiPoolClosed
 	}
-	entry = &piPoolEntry{client: client, busy: true, lastUsed: time.Now()}
+	entry = &piPoolEntry{
+		client: client, signature: signature, busy: true, lastUsed: time.Now(),
+	}
 	p.entries[key] = entry
 	size := len(p.entries)
 	p.mu.Unlock()

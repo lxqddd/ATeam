@@ -18,6 +18,8 @@ type piRuntimeEnv struct {
 	conversationID string
 	agentID        string
 	modelID        string
+	providerID     string
+	agents         *store.AgentRepo
 	settings       *store.SettingsRepo
 	providers      *store.ProviderRepo
 	secrets        *secret.AuthFile
@@ -87,7 +89,8 @@ func newPiRuntimeTestEnv(t *testing.T) *piRuntimeEnv {
 	t.Cleanup(runtime.Close)
 	return &piRuntimeEnv{
 		runtime: runtime, conversationID: conversation.ID, agentID: agentRow.ID,
-		modelID: model.ID, settings: settings, providers: providers, secrets: secrets,
+		modelID: model.ID, providerID: provider.ID, agents: agents,
+		settings: settings, providers: providers, secrets: secrets,
 	}
 }
 
@@ -160,7 +163,7 @@ func TestPiRuntimeOnlyInjectsCurrentProviderKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	spec, err := env.runtime.buildSpec(env.conversationID, env.agentID)
+	spec, _, err := env.runtime.buildSpec(env.conversationID, env.agentID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +310,115 @@ func TestPiRuntimeReusesProcessAcrossMessages(t *testing.T) {
 	}
 }
 
+func TestPiRuntimeRestartsWhenAgentConfigChanges(t *testing.T) {
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	env := newPiRuntimeTestEnv(t)
+
+	run := func(prompt string) {
+		t.Helper()
+		runner, release, err := env.runtime.Runner(
+			context.Background(), env.conversationID, env.agentID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if err := runner.Run(
+			context.Background(), prompt, func(agent.StreamEvent) {},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run("hello")
+
+	agentRow, err := env.agents.Get(env.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agentRow.SystemPrompt = "You are the reviewer."
+	if err := env.agents.Update(agentRow); err != nil {
+		t.Fatal(err)
+	}
+
+	run("hello again")
+	if starts := fakeStartCount(t, bin); starts != 2 {
+		t.Fatalf(
+			"process starts = %d, want 2 after agent config change", starts,
+		)
+	}
+}
+
+func TestPiRuntimeRestartsWhenProviderKeyChanges(t *testing.T) {
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	env := newPiRuntimeTestEnv(t)
+
+	run := func(prompt string) {
+		t.Helper()
+		runner, release, err := env.runtime.Runner(
+			context.Background(), env.conversationID, env.agentID,
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if err := runner.Run(
+			context.Background(), prompt, func(agent.StreamEvent) {},
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	run("hello")
+	if err := env.secrets.SetKey(env.providerID, "fake", "sk-rotated"); err != nil {
+		t.Fatal(err)
+	}
+
+	run("hello again")
+	if starts := fakeStartCount(t, bin); starts != 2 {
+		t.Fatalf(
+			"process starts = %d, want 2 after provider key change", starts,
+		)
+	}
+}
+
+func TestPiRuntimeRouteRestartsWhenLeadModelChanges(t *testing.T) {
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	env := newPiRuntimeTestEnv(t)
+	if err := env.settings.Set("leadModelId", env.modelID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.runtime.Route(
+		context.Background(), env.conversationID, "hello",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := env.providers.UpsertModel(store.Model{
+		ProviderID: env.providerID, ModelKey: "fake-model-2",
+		DisplayName: "Fake Model 2", ContextWindow: 128000, MaxTokens: 4096,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.settings.Set("leadModelId", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.runtime.Route(
+		context.Background(), env.conversationID, "hello again",
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if starts := fakeStartCount(t, bin); starts != 2 {
+		t.Fatalf("route process starts = %d, want 2 after lead model change", starts)
+	}
+}
+
 func TestPiRuntimeBuildSpec(t *testing.T) {
 	t.Setenv("ATEAM_PI_BIN", "/tmp/fake-pi")
 	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
@@ -368,7 +480,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	}
 	runtime := NewPiRuntime(dirs, agents, providers, conversations, state, settings, secrets, testLogger())
 
-	spec, err := runtime.buildSpec(conversation.ID, agentRow.ID)
+	spec, _, err := runtime.buildSpec(conversation.ID, agentRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -403,7 +515,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	if err := state.SetSessionPath(conversation.ID, agentRow.ID, "/tmp/agent-session.jsonl"); err != nil {
 		t.Fatal(err)
 	}
-	spec, err = runtime.buildSpec(conversation.ID, agentRow.ID)
+	spec, _, err = runtime.buildSpec(conversation.ID, agentRow.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +526,7 @@ func TestPiRuntimeBuildSpec(t *testing.T) {
 	if err := settings.Set("leadModelId", model.ID); err != nil {
 		t.Fatal(err)
 	}
-	leadSpec, err := runtime.buildSpec(conversation.ID, "__lead__")
+	leadSpec, _, err := runtime.buildSpec(conversation.ID, "__lead__")
 	if err != nil {
 		t.Fatal(err)
 	}
