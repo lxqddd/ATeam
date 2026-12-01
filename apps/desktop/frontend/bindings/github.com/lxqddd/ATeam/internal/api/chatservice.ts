@@ -25,8 +25,25 @@ export function GetMessages(conversationID: string): $CancellablePromise<$models
     return $Call.ByID(1526986756, conversationID);
 }
 
+/**
+ * RecoverPendingMessages fails user messages that were still queued when the
+ * previous process exited: their in-memory queue is gone, so leaving them
+ * pending would strand them behind a permanent "queued" label.
+ */
+export function RecoverPendingMessages(): $CancellablePromise<number> {
+    return $Call.ByID(1699654683);
+}
+
 export function RerouteMessage(userMessageID: string, targetAgentID: string): $CancellablePromise<void> {
     return $Call.ByID(2302757301, userMessageID, targetAgentID);
+}
+
+/**
+ * ResendMessage reruns a user message whose queued round was lost. The same
+ * message is reopened so the transcript keeps a single copy of it.
+ */
+export function ResendMessage(messageID: string): $CancellablePromise<void> {
+    return $Call.ByID(4062951382, messageID);
 }
 
 export function RetryMessage(messageID: string): $CancellablePromise<void> {

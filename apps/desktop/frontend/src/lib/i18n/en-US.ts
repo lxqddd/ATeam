@@ -229,6 +229,7 @@ export const enUS: Dictionary = {
   "chat.send": "Send",
   "chat.stop": "Stop",
   "chat.retry": "Retry",
+  "chat.resend": "Resend",
   "chat.delete": "Delete message",
   "chat.queued": "Queued",
   "chat.routing": "The lead is routing…",

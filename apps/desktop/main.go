@@ -207,6 +207,14 @@ func main() {
 		},
 	})
 
+	// Queued messages live only in memory, so a pending user message at startup
+	// lost its queue when the previous process exited; reopen it for resend.
+	if count, err := chat.RecoverPendingMessages(); err != nil {
+		logger.Warn("failed to recover queued messages", "error", err)
+	} else if count > 0 {
+		logger.Info("marked queued messages as failed", "count", count)
+	}
+
 	for _, service := range []application.Service{
 		application.NewService(settings),
 		application.NewService(backgroundsService),

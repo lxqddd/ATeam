@@ -229,6 +229,7 @@ export const zhCN: Dictionary = {
   "chat.send": "发送",
   "chat.stop": "停止",
   "chat.retry": "重试",
+  "chat.resend": "重新发送",
   "chat.delete": "删除消息",
   "chat.queued": "排队中",
   "chat.routing": "主 Agent 正在分配…",

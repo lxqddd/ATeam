@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   stopMessage: vi.fn(),
   retryMessage: vi.fn(),
+  resendMessage: vi.fn(),
   rerouteMessage: vi.fn(),
   deleteMessage: vi.fn(),
   confirmTools: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice", ()
   SendMessage: mocks.sendMessage,
   StopMessage: mocks.stopMessage,
   RetryMessage: mocks.retryMessage,
+  ResendMessage: mocks.resendMessage,
   RerouteMessage: mocks.rerouteMessage,
   DeleteMessage: mocks.deleteMessage,
   ConfirmTools: mocks.confirmTools,
@@ -303,6 +305,29 @@ describe("ChatPage", () => {
     const deleteButtons = screen.getAllByRole("button", { name: "删除消息" });
     await user.click(deleteButtons[0]);
     expect(mocks.deleteMessage).toHaveBeenCalledWith("u1");
+  });
+
+  it("shows a resend action for interrupted queued messages", async () => {
+    mocks.getMessages.mockResolvedValue([
+      {
+        id: "u1",
+        conversationId: "c1",
+        role: "user",
+        content: "queued question",
+        status: "error",
+        error: "应用退出时该消息仍在排队，未被执行，请重新发送",
+        seq: 1,
+        createdAt: "",
+      },
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(
+      await screen.findByText("应用退出时该消息仍在排队，未被执行，请重新发送"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重新发送" }));
+    expect(mocks.resendMessage).toHaveBeenCalledWith("u1");
   });
 
   it("updates the route bar from live routing events", async () => {
