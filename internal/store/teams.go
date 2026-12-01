@@ -2,10 +2,15 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
 )
+
+// ErrTeamHasConversations rejects deleting a team while its conversations
+// still exist unless the caller explicitly confirms deleting them.
+var ErrTeamHasConversations = errors.New("team still has conversations")
 
 type Team struct {
 	ID        string   `json:"id"`
@@ -76,9 +81,33 @@ func (r *TeamRepo) Update(team Team) error {
 	return tx.Commit()
 }
 
-func (r *TeamRepo) Delete(id string) error {
-	_, err := r.db.Exec(`DELETE FROM teams WHERE id=?`, id)
-	return err
+func (r *TeamRepo) Delete(id string, deleteConversations bool) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var count int
+	if err := tx.QueryRow(
+		`SELECT COUNT(*) FROM conversations WHERE team_id=?`, id,
+	).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		if !deleteConversations {
+			return ErrTeamHasConversations
+		}
+		if _, err := tx.Exec(
+			`DELETE FROM conversations WHERE team_id=?`, id,
+		); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM teams WHERE id=?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *TeamRepo) Get(id string) (Team, error) {

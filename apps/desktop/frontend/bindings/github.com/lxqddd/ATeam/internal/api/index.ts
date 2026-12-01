@@ -35,5 +35,6 @@ export type {
     ProviderInput,
     ProviderTestResult,
     Settings,
+    TeamDeletionImpact,
     TeamInput
 } from "./models.js";

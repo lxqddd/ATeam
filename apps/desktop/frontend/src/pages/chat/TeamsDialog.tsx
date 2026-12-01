@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2, Users } from "lucide-react";
 import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice";
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
+import type { TeamDeletionImpact } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import type { Agent, Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import { Modal } from "../../components/ui/Modal";
 import { useI18n } from "../../lib/useI18n";
@@ -29,6 +30,10 @@ export function TeamsDialog({
   const [teams, setTeams] = useState<Team[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [form, setForm] = useState<TeamForm | null>(null);
+  const [deleting, setDeleting] = useState<{
+    team: Team;
+    impact: TeamDeletionImpact;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -107,11 +112,29 @@ export function TeamsDialog({
   }
 
   async function remove(team: Team) {
-    if (!window.confirm(t("teams.deleteConfirm", { name: team.name }))) return;
+    setError("");
+    setBusy(true);
+    try {
+      const impact = await TeamService.GetTeamDeletionImpact(team.id);
+      setDeleting({
+        team,
+        impact: impact ?? { conversationCount: 0, conversations: [] },
+      });
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function confirmRemove() {
+    if (!deleting) return;
+    const { team, impact } = deleting;
     setBusy(true);
     setError("");
     try {
-      await TeamService.DeleteTeam(team.id);
+      await TeamService.DeleteTeam(team.id, impact.conversationCount > 0);
+      setDeleting(null);
       onChanged();
       await reload();
     } catch (cause) {
@@ -138,19 +161,62 @@ export function TeamsDialog({
 
   return (
     <Modal title={
-        form
-          ? form.id
-            ? t("teams.edit")
-            : t("teams.new")
-          : t("teams.title")
-      } onClose={onClose}>
+        deleting
+          ? t("teams.deleteConfirm", { name: deleting.team.name })
+          : form
+            ? form.id
+              ? t("teams.edit")
+              : t("teams.new")
+            : t("teams.title")
+      } onClose={deleting ? () => setDeleting(null) : onClose}>
       {error && (
         <div className="mb-3 rounded-md border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
           {error}
         </div>
       )}
 
-      {!form && (
+      {deleting && (
+        <div className="space-y-3">
+          <p className="text-[12px] text-ink-muted">
+            {deleting.impact.conversationCount > 0
+              ? t("teams.deleteImpact", {
+                  count: deleting.impact.conversationCount,
+                })
+              : t("teams.deleteImpactNone")}
+          </p>
+          {deleting.impact.conversationCount > 0 && (
+            <ul className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-line p-2">
+              {(deleting.impact.conversations ?? []).map((conversation) => (
+                <li
+                  key={conversation.id}
+                  className="truncate text-[12px] text-ink"
+                >
+                  {conversation.title || t("panel.untitled")}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              onClick={() => setDeleting(null)}
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className="rounded-md border border-[var(--cd-color-danger-border)] px-3 py-1.5 text-[12px] text-danger hover:bg-[var(--cd-color-danger-soft)] disabled:opacity-40"
+              onClick={() => void confirmRemove()}
+            >
+              {t("teams.deleteConfirmAction")}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!form && !deleting && (
         <div className="space-y-2">
           {loading && teams.length === 0 && (
             <p className="text-center text-[12px] text-ink-subtle">

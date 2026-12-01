@@ -17,12 +17,16 @@ export function CreateTeam(input: $models.TeamInput): $CancellablePromise<store$
     return $Call.ByID(3777902230, input);
 }
 
-export function DeleteTeam(id: string): $CancellablePromise<void> {
-    return $Call.ByID(2538646765, id);
+export function DeleteTeam(id: string, deleteConversations: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2538646765, id, deleteConversations);
 }
 
 export function GetTeam(id: string): $CancellablePromise<store$0.Team> {
     return $Call.ByID(1590649320, id);
+}
+
+export function GetTeamDeletionImpact(teamID: string): $CancellablePromise<$models.TeamDeletionImpact> {
+    return $Call.ByID(257139976, teamID);
 }
 
 export function ListTeams(): $CancellablePromise<store$0.Team[] | null> {

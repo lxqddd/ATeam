@@ -13,12 +13,26 @@ type TeamInput struct {
 }
 
 type TeamService struct {
-	teams  *store.TeamRepo
-	agents *store.AgentRepo
+	teams         *store.TeamRepo
+	agents        *store.AgentRepo
+	conversations *store.ConversationRepo
 }
 
-func NewTeamService(teams *store.TeamRepo, agents *store.AgentRepo) *TeamService {
-	return &TeamService{teams: teams, agents: agents}
+func NewTeamService(
+	teams *store.TeamRepo,
+	agents *store.AgentRepo,
+	conversations *store.ConversationRepo,
+) *TeamService {
+	return &TeamService{
+		teams: teams, agents: agents, conversations: conversations,
+	}
+}
+
+// TeamDeletionImpact lists the conversations a team deletion would remove, so
+// the UI can show them before anything is deleted.
+type TeamDeletionImpact struct {
+	ConversationCount int                  `json:"conversationCount"`
+	Conversations     []store.Conversation `json:"conversations"`
 }
 
 func (s *TeamService) ListTeams() ([]store.Team, error) {
@@ -56,7 +70,23 @@ func (s *TeamService) UpdateTeam(id string, input TeamInput) (store.Team, error)
 	return s.teams.Get(id)
 }
 
-func (s *TeamService) DeleteTeam(id string) error {
+func (s *TeamService) GetTeamDeletionImpact(
+	teamID string,
+) (TeamDeletionImpact, error) {
+	if _, err := s.teams.Get(teamID); err != nil {
+		return TeamDeletionImpact{}, err
+	}
+	conversations, err := s.conversations.ListByTeam(teamID)
+	if err != nil {
+		return TeamDeletionImpact{}, err
+	}
+	return TeamDeletionImpact{
+		ConversationCount: len(conversations),
+		Conversations:     conversations,
+	}, nil
+}
+
+func (s *TeamService) DeleteTeam(id string, deleteConversations bool) error {
 	existing, err := s.teams.Get(id)
 	if err != nil {
 		return err
@@ -64,7 +94,16 @@ func (s *TeamService) DeleteTeam(id string) error {
 	if existing.IsSystem {
 		return fmt.Errorf("system team cannot be deleted")
 	}
-	return s.teams.Delete(id)
+	conversations, err := s.conversations.ListByTeam(id)
+	if err != nil {
+		return err
+	}
+	if len(conversations) > 0 && !deleteConversations {
+		return fmt.Errorf(
+			"团队下还有 %d 个会话，需确认后一并删除", len(conversations),
+		)
+	}
+	return s.teams.Delete(id, deleteConversations)
 }
 
 func (s *TeamService) normalizeInput(input TeamInput) (string, []string, error) {

@@ -7,7 +7,9 @@ import (
 	"github.com/lxqddd/ATeam/internal/store"
 )
 
-func newTestTeamService(t *testing.T) (*TeamService, *store.AgentRepo) {
+func newTestTeamService(
+	t *testing.T,
+) (*TeamService, *store.AgentRepo, *store.ConversationRepo, *store.MessageRepo) {
 	t.Helper()
 	db, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
@@ -18,11 +20,14 @@ func newTestTeamService(t *testing.T) (*TeamService, *store.AgentRepo) {
 		t.Fatal(err)
 	}
 	agents := store.NewAgentRepo(db)
-	return NewTeamService(store.NewTeamRepo(db), agents), agents
+	conversations := store.NewConversationRepo(db)
+	return NewTeamService(
+		store.NewTeamRepo(db), agents, conversations,
+	), agents, conversations, store.NewMessageRepo(db)
 }
 
 func TestTeamServiceLifecycle(t *testing.T) {
-	svc, agents := newTestTeamService(t)
+	svc, agents, _, _ := newTestTeamService(t)
 	first, err := agents.Create(store.Agent{Name: "A", Enabled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +62,7 @@ func TestTeamServiceLifecycle(t *testing.T) {
 		t.Fatalf("unexpected teams: %#v %v", teams, err)
 	}
 
-	if err := svc.DeleteTeam(team.ID); err != nil {
+	if err := svc.DeleteTeam(team.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.GetTeam(team.ID); err == nil {
@@ -65,8 +70,98 @@ func TestTeamServiceLifecycle(t *testing.T) {
 	}
 }
 
+func TestTeamServiceDeleteRequiresConversationConfirmation(t *testing.T) {
+	svc, agents, conversations, messages := newTestTeamService(t)
+	agent, err := agents.Create(store.Agent{Name: "A", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := svc.CreateTeam(TeamInput{
+		Name: "Team", MemberIDs: []string{agent.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := conversations.Create(team.ID, "设计讨论", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := conversations.Create(team.ID, "上线计划", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := messages.Create(first.ID, "user", "", "hello", "done"); err != nil {
+		t.Fatal(err)
+	}
+
+	impact, err := svc.GetTeamDeletionImpact(team.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if impact.ConversationCount != 2 || len(impact.Conversations) != 2 {
+		t.Fatalf("unexpected impact: %#v", impact)
+	}
+	titles := map[string]bool{}
+	for _, conversation := range impact.Conversations {
+		titles[conversation.Title] = true
+	}
+	if !titles["设计讨论"] || !titles["上线计划"] {
+		t.Fatalf("impact is missing conversation titles: %#v", impact.Conversations)
+	}
+
+	if err := svc.DeleteTeam(team.ID, false); err == nil {
+		t.Fatal("expected delete without confirmation to fail")
+	}
+	if _, err := svc.GetTeam(team.ID); err != nil {
+		t.Fatal("team was deleted without confirmation")
+	}
+	if _, err := conversations.Get(first.ID); err != nil {
+		t.Fatal("conversation was deleted without confirmation")
+	}
+
+	if err := svc.DeleteTeam(team.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.GetTeam(team.ID); err == nil {
+		t.Fatal("expected deleted team to be missing")
+	}
+	if _, err := conversations.Get(first.ID); err == nil {
+		t.Fatal("expected conversation to be deleted with the team")
+	}
+	if _, err := conversations.Get(second.ID); err == nil {
+		t.Fatal("expected conversation to be deleted with the team")
+	}
+	if rows, err := messages.List(first.ID); err != nil || len(rows) != 0 {
+		t.Fatalf("messages left behind: %#v %v", rows, err)
+	}
+}
+
+func TestTeamServiceDeletesTeamWithoutConversations(t *testing.T) {
+	svc, agents, _, _ := newTestTeamService(t)
+	agent, err := agents.Create(store.Agent{Name: "A", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := svc.CreateTeam(TeamInput{
+		Name: "Empty", MemberIDs: []string{agent.ID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	impact, err := svc.GetTeamDeletionImpact(team.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if impact.ConversationCount != 0 {
+		t.Fatalf("unexpected impact: %#v", impact)
+	}
+	if err := svc.DeleteTeam(team.ID, false); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestTeamServiceValidation(t *testing.T) {
-	svc, agents := newTestTeamService(t)
+	svc, agents, _, _ := newTestTeamService(t)
 	enabled, err := agents.Create(store.Agent{Name: "enabled", Enabled: true})
 	if err != nil {
 		t.Fatal(err)

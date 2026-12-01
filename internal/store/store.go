@@ -94,26 +94,57 @@ func Migrate(db *sql.DB) error {
 		if err != nil {
 			return err
 		}
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("apply %s: %w", name, err)
-		}
-		if _, err := tx.Exec(
-			`INSERT INTO schema_migrations(version, applied_at) VALUES (?, datetime('now'))`,
-			version,
-		); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := applyMigration(db, name, version, string(body)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// applyMigration runs one migration file in a transaction. A file that starts
+// with "-- migrate:foreign_keys=off" rebuilds tables while foreign keys are
+// disabled, which SQLite requires outside the transaction; violations are
+// checked before the migration is committed.
+func applyMigration(db *sql.DB, name string, version int, body string) error {
+	foreignKeysOff := strings.Contains(body, "-- migrate:foreign_keys=off")
+	if foreignKeysOff {
+		if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+			return err
+		}
+		defer func() {
+			_, _ = db.Exec(`PRAGMA foreign_keys=ON`)
+		}()
+	}
+
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.Exec(body); err != nil {
+		return fmt.Errorf("apply %s: %w", name, err)
+	}
+	if foreignKeysOff {
+		rows, err := tx.Query(`PRAGMA foreign_key_check`)
+		if err != nil {
+			return fmt.Errorf("check %s: %w", name, err)
+		}
+		violated := rows.Next()
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("check %s: %w", name, err)
+		}
+		if violated {
+			return fmt.Errorf("apply %s: foreign key violations", name)
+		}
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO schema_migrations(version, applied_at) VALUES (?, datetime('now'))`,
+		version,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func migrationNames() ([]string, error) {
