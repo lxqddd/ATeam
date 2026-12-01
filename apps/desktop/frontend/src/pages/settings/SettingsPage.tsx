@@ -1,8 +1,12 @@
+import { useEffect } from "react";
+import { useLocation } from "react-router-dom";
 import { ThemeSwitcher } from "../../components/ThemeSwitcher";
 import { useI18n } from "../../lib/useI18n";
 import { useSettingsStore } from "../../stores/settings";
+import { AboutSettings } from "./AboutSettings";
 import { BackgroundSetting } from "./BackgroundSetting";
 import { DataSettings } from "./DataSettings";
+import { DiagnosticsSettings } from "./DiagnosticsSettings";
 import { LeadModelSetting } from "./LeadModelSetting";
 import { TranscriptViewSetting } from "./TranscriptViewSetting";
 
@@ -10,6 +14,16 @@ export function SettingsPage() {
   const { t, locale } = useI18n();
   const settings = useSettingsStore((s) => s.settings);
   const setLocale = useSettingsStore((s) => s.setLocale);
+  const hash = useLocation().hash;
+
+  useEffect(() => {
+    const id = hash.replace(/^#/, "");
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView?.({
+      block: "start",
+      behavior: "smooth",
+    });
+  }, [hash]);
 
   return (
     <div className="h-full overflow-y-auto p-6">
@@ -66,16 +80,43 @@ export function SettingsPage() {
         </div>
       </section>
 
-      <section className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4">
+      <section
+        id="lead"
+        className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4"
+      >
         <h2 className="text-sm font-medium">{t("settings.lead.title")}</h2>
         <p className="mt-1 text-xs text-ink-muted">{t("settings.lead.hint")}</p>
         <LeadModelSetting />
       </section>
 
-      <section className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4">
+      <section
+        id="data"
+        className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4"
+      >
         <h2 className="text-sm font-medium">{t("data.title")}</h2>
         <p className="mt-1 text-xs text-ink-muted">{t("data.hint")}</p>
         <DataSettings />
+      </section>
+
+      <section
+        id="diagnostics"
+        className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4"
+      >
+        <h2 className="text-sm font-medium">
+          {t("settings.diagnostics.title")}
+        </h2>
+        <p className="mt-1 text-xs text-ink-muted">
+          {t("settings.diagnostics.hint")}
+        </p>
+        <DiagnosticsSettings />
+      </section>
+
+      <section
+        id="about"
+        className="mt-4 rounded-xl border border-line bg-[var(--cd-settings-card-bg)] p-4"
+      >
+        <h2 className="text-sm font-medium">{t("settings.about.title")}</h2>
+        <AboutSettings />
       </section>
     </div>
   );

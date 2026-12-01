@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { AppShell } from "./AppShell";
+import { useUiStore } from "../../stores/ui";
 
 function renderAt(path: string) {
   const router = createMemoryRouter(
@@ -19,7 +20,8 @@ function renderAt(path: string) {
     ],
     { initialEntries: [path] },
   );
-  return render(<RouterProvider router={router} />);
+  render(<RouterProvider router={router} />);
+  return router;
 }
 
 describe("AppShell", () => {
@@ -40,5 +42,26 @@ describe("AppShell", () => {
 
     expect(screen.queryByTestId("side-panel")).not.toBeInTheDocument();
     expect(localStorage.getItem("ateam.sidebar.collapsed")).toBe("1");
+  });
+
+  it("navigates to settings sections and highlights the active one", async () => {
+    const user = userEvent.setup();
+    useUiStore.setState({ panelCollapsed: false });
+    const router = renderAt("/settings");
+
+    expect(screen.getByRole("button", { name: "外观" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+
+    await user.click(screen.getByRole("button", { name: "诊断" }));
+    expect(router.state.location.hash).toBe("#diagnostics");
+    expect(screen.getByRole("button", { name: "诊断" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "外观" })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 });
