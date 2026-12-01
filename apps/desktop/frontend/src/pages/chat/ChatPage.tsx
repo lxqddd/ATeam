@@ -223,6 +223,7 @@ export function ChatPage() {
   const refreshSidebar = useUiStore((s) => s.refreshSidebar);
   const teamPanelCollapsed = useUiStore((s) => s.teamPanelCollapsed);
   const toggleTeamPanel = useUiStore((s) => s.toggleTeamPanel);
+  const lastRename = useUiStore((s) => s.lastRename);
 
   const memberByID = useMemo(
     () => new Map(members.map((member) => [member.id, member])),
@@ -241,6 +242,12 @@ export function ChatPage() {
 
   const conversationID = routeConversationID ?? defaultConversationID;
   const transcriptView = useTranscriptView(conversationID);
+
+  useEffect(() => {
+    if (lastRename && lastRename.id === conversationID) {
+      setTitle(lastRename.title);
+    }
+  }, [lastRename, conversationID]);
 
   const virtualized = messages.length > VIRTUAL_SCROLL_THRESHOLD;
   const rowVirtualizer = useVirtualizer({

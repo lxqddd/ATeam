@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   listConversations: vi.fn(),
   setArchived: vi.fn(),
   deleteConversation: vi.fn(),
+  renameConversation: vi.fn(),
   listTeams: vi.fn(),
 }));
 
@@ -16,6 +17,7 @@ vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationserv
   ListConversations: mocks.listConversations,
   SetConversationArchived: mocks.setArchived,
   DeleteConversation: mocks.deleteConversation,
+  RenameConversation: mocks.renameConversation,
 }));
 
 vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice", () => ({
@@ -52,7 +54,8 @@ function renderPanel() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useUiStore.setState({ setupDialog: null, sidebarVersion: 0 });
+  useUiStore.setState({ setupDialog: null, sidebarVersion: 0, lastRename: null });
+  mocks.renameConversation.mockResolvedValue(undefined);
   mocks.listConversations.mockResolvedValue([
     conversation("c1", "登录流程设计", 3),
     conversation("c2", "旧会话", 0, true),
@@ -94,5 +97,52 @@ describe("ConversationsPanel", () => {
     await user.click(screen.getByRole("button", { name: "归档会话" }));
 
     expect(mocks.setArchived).toHaveBeenCalledWith("c1", true);
+  });
+
+  it("renames a conversation and updates the list instantly", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    const rowButton = await screen.findByRole("button", {
+      name: /登录流程设计/,
+    });
+    const row = rowButton.parentElement as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "重命名会话" }));
+
+    const dialog = screen.getByRole("dialog", { name: "重命名会话" });
+    const input = screen.getByLabelText("会话标题");
+    expect(input).toHaveValue("登录流程设计");
+
+    await user.clear(input);
+    await user.type(input, "新的标题");
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+
+    expect(mocks.renameConversation).toHaveBeenCalledWith("c1", "新的标题");
+    expect(await screen.findByText("新的标题")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(useUiStore.getState().lastRename).toEqual({
+      id: "c1",
+      title: "新的标题",
+      version: 1,
+    });
+  });
+
+  it("rejects an empty title without calling the backend", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+
+    const rowButton = await screen.findByRole("button", {
+      name: /登录流程设计/,
+    });
+    const row = rowButton.parentElement as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "重命名会话" }));
+
+    const dialog = screen.getByRole("dialog", { name: "重命名会话" });
+    await user.clear(screen.getByLabelText("会话标题"));
+    await user.click(within(dialog).getByRole("button", { name: "保存" }));
+
+    expect(mocks.renameConversation).not.toHaveBeenCalled();
+    expect(await screen.findByText("标题不能为空")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "重命名会话" })).toBeInTheDocument();
   });
 });

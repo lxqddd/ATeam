@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Archive, ArchiveRestore, Plus, Trash2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Pencil, Plus, Trash2, Users } from "lucide-react";
 import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice";
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
 import type { ConversationView } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import type { Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
+import { Modal } from "../../components/ui/Modal";
 import { onMessageCreated } from "../../lib/events";
 import { formatRelativeTime } from "../../lib/format";
 import { useI18n } from "../../lib/useI18n";
@@ -29,6 +30,9 @@ export function ConversationsPanel() {
   const sidebarVersion = useUiStore((s) => s.sidebarVersion);
   const openSetupDialog = useUiStore((s) => s.openSetupDialog);
   const refreshSidebar = useUiStore((s) => s.refreshSidebar);
+  const recordConversationRename = useUiStore(
+    (s) => s.recordConversationRename,
+  );
 
   const [conversations, setConversations] = useState<ConversationView[]>([]);
   const [teams, setTeams] = useState<Record<string, Team>>({});
@@ -36,6 +40,10 @@ export function ConversationsPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyID, setBusyID] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [renameError, setRenameError] = useState("");
 
   const load = useCallback(async () => {
     const [conversationRows, teamRows] = await Promise.all([
@@ -125,6 +133,32 @@ export function ConversationsPanel() {
     }
   }
 
+  async function submitRename() {
+    if (!renaming) return;
+    const title = renaming.title.trim();
+    if (!title) {
+      setRenameError(t("panel.renameEmpty"));
+      return;
+    }
+    const { id } = renaming;
+    setBusyID(id);
+    setRenameError("");
+    try {
+      await ConversationService.RenameConversation(id, title);
+      setConversations((previous) =>
+        previous.map((conversation) =>
+          conversation.id === id ? { ...conversation, title } : conversation,
+        ),
+      );
+      recordConversationRename(id, title);
+      setRenaming(null);
+    } catch (cause) {
+      setRenameError(errorText(cause));
+    } finally {
+      setBusyID("");
+    }
+  }
+
   return (
     <div className="px-1 py-1">
       <div className="mb-2 flex items-center gap-1 px-1">
@@ -204,6 +238,22 @@ export function ConversationsPanel() {
               <div className="flex opacity-0 transition-opacity group-hover:opacity-100">
                 <button
                   type="button"
+                  aria-label={t("panel.rename")}
+                  title={t("panel.rename")}
+                  disabled={busyID === conversation.id}
+                  className="grid size-6 place-items-center rounded text-ink-subtle hover:text-ink"
+                  onClick={() => {
+                    setRenaming({
+                      id: conversation.id,
+                      title: conversation.title ?? "",
+                    });
+                    setRenameError("");
+                  }}
+                >
+                  <Pencil size={12} />
+                </button>
+                <button
+                  type="button"
                   aria-label={
                     conversation.archived
                       ? t("panel.unarchive")
@@ -247,6 +297,50 @@ export function ConversationsPanel() {
       >
         {showArchived ? t("panel.hideArchived") : t("panel.showArchived")}
       </button>
+
+      {renaming && (
+        <Modal title={t("panel.rename")} onClose={() => setRenaming(null)}>
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitRename();
+            }}
+          >
+            <input
+              autoFocus
+              aria-label={t("panel.renameLabel")}
+              maxLength={100}
+              value={renaming.title}
+              onChange={(event) =>
+                setRenaming((current) =>
+                  current ? { ...current, title: event.target.value } : current,
+                )
+              }
+              className="w-full rounded-md border border-line bg-[var(--cd-chat-input-bg)] px-2 py-1.5 text-[13px] text-ink outline-none focus:border-accent"
+            />
+            {renameError && (
+              <p className="text-[11px] text-danger">{renameError}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="rounded-md border border-line px-3 py-1.5 text-[12px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                onClick={() => setRenaming(null)}
+              >
+                {t("common.cancel")}
+              </button>
+              <button
+                type="submit"
+                disabled={busyID === renaming.id}
+                className="rounded-md bg-accent px-3 py-1.5 text-[12px] text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
+              >
+                {t("panel.renameSave")}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }
