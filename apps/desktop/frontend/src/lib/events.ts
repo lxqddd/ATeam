@@ -131,3 +131,17 @@ export function onConversationError(
     cb(event.data as ErrorPayload);
   });
 }
+
+export type AgentStatusPayload = {
+  conversationId: string;
+  agentId: string;
+  status: string;
+};
+
+export function onAgentStatus(
+  cb: (event: AgentStatusPayload) => void,
+): Unsubscribe {
+  return Events.On("conversation:agent-status", (event) => {
+    cb(event.data as AgentStatusPayload);
+  });
+}
