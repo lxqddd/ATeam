@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/exec"
 	"sort"
@@ -45,7 +46,8 @@ type Client struct {
 func Start(ctx context.Context, spec Spec) (*Client, error) {
 	cmd := exec.CommandContext(ctx, spec.Bin, spec.Args...)
 	cmd.Dir = spec.Dir
-	cmd.Env = childEnv(spec.Env)
+	env := childEnvMap(spec.Env)
+	cmd.Env = envSlice(env)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -55,7 +57,7 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	stderr := &stderrTail{secrets: sensitiveEnvValues(spec.Env)}
+	stderr := &stderrTail{secrets: sensitiveEnvValues(env)}
 	cmd.Stderr = stderr
 	configureCommand(cmd)
 	if err := cmd.Start(); err != nil {
@@ -317,9 +319,31 @@ func sensitiveEnvValues(env map[string]string) []string {
 			strings.Contains(upper, "SECRET") || strings.Contains(upper, "PASSWORD") {
 			secrets = append(secrets, value)
 		}
+		secrets = append(secrets, urlCredentials(value)...)
 	}
 	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
 	return secrets
+}
+
+// urlCredentials extracts the userinfo and password from URL-shaped values
+// such as proxy settings (http://user:pass@host), whose credentials would
+// otherwise survive redaction.
+func urlCredentials(value string) []string {
+	if !strings.Contains(value, "://") {
+		return nil
+	}
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.User == nil {
+		return nil
+	}
+	var credentials []string
+	if userinfo := parsed.User.String(); userinfo != "" {
+		credentials = append(credentials, userinfo)
+	}
+	if password, ok := parsed.User.Password(); ok && password != "" {
+		credentials = append(credentials, password)
+	}
+	return credentials
 }
 
 func redactSecrets(text string, secrets []string) string {
@@ -342,7 +366,10 @@ var baseEnvKeys = []string{
 	"APPDATA", "LOCALAPPDATA",
 }
 
-func childEnv(extra map[string]string) []string {
+// childEnvMap builds the environment a pi process receives: the base variables
+// it needs from the host, overridden by the explicit Spec values. The parent
+// environment is never inherited wholesale.
+func childEnvMap(extra map[string]string) map[string]string {
 	env := make(map[string]string, len(baseEnvKeys)+len(extra))
 	for _, key := range baseEnvKeys {
 		if value, ok := os.LookupEnv(key); ok {
@@ -352,7 +379,7 @@ func childEnv(extra map[string]string) []string {
 	for key, value := range extra {
 		env[key] = value
 	}
-	return envSlice(env)
+	return env
 }
 
 func envSlice(env map[string]string) []string {
