@@ -3,72 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/pihost"
+	"github.com/lxqddd/ATeam/internal/piruntime"
 	"github.com/lxqddd/ATeam/internal/store"
 )
-
-func piBinary() (string, error) {
-	return ResolvePiBinary()
-}
-
-func piSpec(
-	piDir, providerKey, modelKey, systemPrompt string,
-	env map[string]string,
-) (pihost.Spec, error) {
-	bin, err := piBinary()
-	if err != nil {
-		return pihost.Spec{}, err
-	}
-	args := []string{
-		"--mode", "rpc",
-		"--agent-dir", piDir,
-		"--no-session",
-		"--no-tools",
-		"--no-context-files",
-		"--no-extensions",
-		"--no-skills",
-		"--no-prompt-templates",
-		"--no-themes",
-		"--no-mcp",
-	}
-	if providerKey != "" && modelKey != "" {
-		args = append(args, "--provider", providerKey, "--model", modelKey)
-	}
-	if systemPrompt != "" {
-		args = append(args, "--system-prompt", systemPrompt)
-	}
-	childEnv := map[string]string{
-		"PI_OFFLINE":            "1",
-		"PI_TELEMETRY":          "0",
-		"PI_SKIP_VERSION_CHECK": "1",
-	}
-	for key, value := range env {
-		childEnv[key] = value
-	}
-	return pihost.Spec{
-		Bin:  bin,
-		Args: args,
-		Dir:  filepath.Dir(piDir),
-		Env:  childEnv,
-	}, nil
-}
-
-func startPi(
-	ctx context.Context,
-	piDir, providerKey, modelKey, systemPrompt string,
-	env map[string]string,
-) (*pihost.Client, error) {
-	spec, err := piSpec(piDir, providerKey, modelKey, systemPrompt, env)
-	if err != nil {
-		return nil, err
-	}
-	return pihost.Start(ctx, spec)
-}
 
 func runProviderTest(
 	ctx context.Context,
@@ -77,7 +19,7 @@ func runProviderTest(
 	env map[string]string,
 	piDir string,
 ) (ProviderTestResult, error) {
-	client, err := startPi(
+	client, err := piruntime.Start(
 		ctx, piDir, provider.ProviderKey, model.ModelKey,
 		"You are a connectivity test. Reply with OK.", env,
 	)
@@ -86,7 +28,7 @@ func runProviderTest(
 	}
 	defer client.Close()
 
-	runner := agent.NewRunner(piAgentClient{client})
+	runner := agent.NewRunner(piruntime.AgentClient{Client: client})
 	start := time.Now()
 	var reply strings.Builder
 	err = runner.Run(ctx, "Reply with OK.", func(event agent.StreamEvent) {
@@ -113,7 +55,7 @@ func runFetchModels(
 	env map[string]string,
 	piDir string,
 ) ([]ModelInfo, error) {
-	client, err := startPi(ctx, piDir, "", "", "", env)
+	client, err := piruntime.Start(ctx, piDir, "", "", "", env)
 	if err != nil {
 		return nil, err
 	}

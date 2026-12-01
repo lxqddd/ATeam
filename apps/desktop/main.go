@@ -13,6 +13,7 @@ import (
 	"github.com/lxqddd/ATeam/internal/api"
 	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/media"
+	"github.com/lxqddd/ATeam/internal/piruntime"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -37,7 +38,7 @@ func main() {
 	logger.Info("starting ATeam", "dataDir", dirs.Root)
 
 	if os.Getenv("ATEAM_CHECK_PI") == "1" {
-		version, err := api.PiVersion()
+		version, err := piruntime.PiVersion()
 		if err != nil {
 			fatal(err)
 		}
@@ -131,7 +132,7 @@ func main() {
 	toolService := api.NewToolService(toolLogs)
 	usageRepo := store.NewUsageRepo(db)
 	usageService := api.NewUsageService(usageRepo)
-	piRuntime := api.NewPiRuntime(
+	piRuntime := piruntime.NewPiRuntime(
 		dirs, agentRepo, providerRepo, conversationRepo, sessionState,
 		settingsRepo, secrets, logger,
 	)

@@ -11,6 +11,7 @@ import (
 
 	"github.com/lxqddd/ATeam/internal/agent"
 	"github.com/lxqddd/ATeam/internal/pihost"
+	"github.com/lxqddd/ATeam/internal/piruntime"
 )
 
 func TestChatMarksErrorWhenPiExitsBeforeSettled(t *testing.T) {
@@ -25,7 +26,7 @@ func TestChatMarksErrorWhenPiExitsBeforeSettled(t *testing.T) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return agent.NewRunner(piAgentClient{client}), func() { _ = client.Close() }, nil
+		return agent.NewRunner(piruntime.AgentClient{Client: client}), func() { _ = client.Close() }, nil
 	})
 
 	updates := make(chan Message, 4)
@@ -80,7 +81,7 @@ func TestChatWithFakePiProcess(t *testing.T) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return agent.NewRunner(piAgentClient{client}), func() { _ = client.Close() }, nil
+		return agent.NewRunner(piruntime.AgentClient{Client: client}), func() { _ = client.Close() }, nil
 	})
 
 	var mu sync.Mutex
