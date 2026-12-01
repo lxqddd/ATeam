@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lxqddd/ATeam/internal/app"
+	"github.com/lxqddd/ATeam/internal/piruntime"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -67,7 +68,7 @@ func openWithSystem(path string) error {
 }
 
 func readPiVersion() string {
-	version, err := PiVersion()
+	version, err := piruntime.PiVersion()
 	if err != nil || version == "" {
 		return "unavailable"
 	}

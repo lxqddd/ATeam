@@ -1,4 +1,4 @@
-package api
+package piruntime
 
 import (
 	"context"
@@ -101,7 +101,7 @@ func (r *PiRuntime) Runner(
 	}
 
 	cleanup := func() { releasePooled(ctx, client, release) }
-	return agent.NewRunner(piAgentClient{client}), cleanup, nil
+	return agent.NewRunner(AgentClient{Client: client}), cleanup, nil
 }
 
 func releasePooled(ctx context.Context, client *pihost.Client, release func()) {
@@ -170,7 +170,7 @@ func (r *PiRuntime) Route(ctx context.Context, conversationID, prompt string) (s
 	if err != nil {
 		return "", err
 	}
-	spec, err := piSpec(
+	spec, err := Spec(
 		r.dirs.Pi, provider.ProviderKey, model.ModelKey, leadSystemPrompt, env,
 	)
 	if err != nil {
@@ -195,7 +195,7 @@ func (r *PiRuntime) Route(ctx context.Context, conversationID, prompt string) (s
 	defer releasePooled(ctx, client, release)
 
 	var reply strings.Builder
-	err = agent.NewRunner(piAgentClient{client}).Run(ctx, prompt, func(event agent.StreamEvent) {
+	err = agent.NewRunner(AgentClient{Client: client}).Run(ctx, prompt, func(event agent.StreamEvent) {
 		if event.Kind == agent.KindTextDelta {
 			reply.WriteString(event.Delta)
 		}

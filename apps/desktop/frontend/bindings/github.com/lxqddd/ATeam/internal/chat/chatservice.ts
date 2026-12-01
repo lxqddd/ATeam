@@ -10,19 +10,19 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as $models from "./models.js";
 
 export function ConfirmTools(conversationID: string, agentID: string, allow: boolean): $CancellablePromise<void> {
-    return $Call.ByID(658175383, conversationID, agentID, allow);
+    return $Call.ByID(2822444299, conversationID, agentID, allow);
 }
 
 export function DefaultConversationID(): $CancellablePromise<string> {
-    return $Call.ByID(1060631127);
+    return $Call.ByID(1512461923);
 }
 
 export function DeleteMessage(messageID: string): $CancellablePromise<void> {
-    return $Call.ByID(3885901590, messageID);
+    return $Call.ByID(413252754, messageID);
 }
 
 export function GetMessages(conversationID: string): $CancellablePromise<$models.Message[] | null> {
-    return $Call.ByID(1526986756, conversationID);
+    return $Call.ByID(4219723240, conversationID);
 }
 
 /**
@@ -31,11 +31,11 @@ export function GetMessages(conversationID: string): $CancellablePromise<$models
  * pending would strand them behind a permanent "queued" label.
  */
 export function RecoverPendingMessages(): $CancellablePromise<number> {
-    return $Call.ByID(1699654683);
+    return $Call.ByID(4253768215);
 }
 
 export function RerouteMessage(userMessageID: string, targetAgentID: string): $CancellablePromise<void> {
-    return $Call.ByID(2302757301, userMessageID, targetAgentID);
+    return $Call.ByID(1636163601, userMessageID, targetAgentID);
 }
 
 /**
@@ -43,17 +43,17 @@ export function RerouteMessage(userMessageID: string, targetAgentID: string): $C
  * message is reopened so the transcript keeps a single copy of it.
  */
 export function ResendMessage(messageID: string): $CancellablePromise<void> {
-    return $Call.ByID(4062951382, messageID);
+    return $Call.ByID(3446954530, messageID);
 }
 
 export function RetryMessage(messageID: string): $CancellablePromise<void> {
-    return $Call.ByID(2625181509, messageID);
+    return $Call.ByID(4205209817, messageID);
 }
 
 export function SendMessage(conversationID: string, text: string, mentions: string[] | null): $CancellablePromise<string> {
-    return $Call.ByID(2608360681, conversationID, text, mentions);
+    return $Call.ByID(3305220957, conversationID, text, mentions);
 }
 
 export function StopMessage(messageID: string): $CancellablePromise<void> {
-    return $Call.ByID(1091465043, messageID);
+    return $Call.ByID(4237757279, messageID);
 }

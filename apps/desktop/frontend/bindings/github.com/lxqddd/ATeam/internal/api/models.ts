@@ -35,39 +35,6 @@ export interface ConversationView {
     "updatedAt": string;
 }
 
-export interface Message {
-    "id": string;
-    "conversationId": string;
-    "role": string;
-    "agentId"?: string;
-    "content": string;
-    "contentJson"?: string;
-    "status": string;
-    "error"?: string;
-    "seq": number;
-    "route"?: MessageRoute | null;
-    "usage"?: MessageUsage | null;
-    "createdAt": string;
-}
-
-export interface MessageRoute {
-    "action": string;
-    "targets"?: string[] | null;
-    "reason"?: string;
-    "fallback"?: boolean;
-    "rerouted"?: boolean;
-    "error"?: string;
-}
-
-export interface MessageUsage {
-    "input": number;
-    "output": number;
-    "cacheRead": number;
-    "cacheWrite": number;
-    "total": number;
-    "cost": number;
-}
-
 export interface ModelInput {
     "providerId": string;
     "modelKey": string;

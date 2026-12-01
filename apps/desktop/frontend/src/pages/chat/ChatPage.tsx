@@ -19,13 +19,13 @@ import {
   X,
 } from "lucide-react";
 import * as AgentService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice";
-import * as ChatService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/chatservice";
 import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice";
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
+import * as ChatService from "../../../bindings/github.com/lxqddd/ATeam/internal/chat/chatservice";
 import type {
   Message,
   MessageRoute,
-} from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
+} from "../../../bindings/github.com/lxqddd/ATeam/internal/chat/models";
 import type { Agent } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import {
   onAgentStatus,

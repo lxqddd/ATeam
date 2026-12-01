@@ -1,4 +1,4 @@
-package api
+package router
 
 import (
 	"encoding/json"
@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lxqddd/ATeam/internal/store"
+	"github.com/lxqddd/ATeam/internal/textutil"
 )
 
 type RouteDecision struct {
@@ -79,7 +80,7 @@ func BuildRouterPrompt(
 		builder.WriteString(" | 角色=")
 		builder.WriteString(agent.Role)
 		builder.WriteString(" | 简介=")
-		builder.WriteString(truncateRunes(agent.Description, 200))
+		builder.WriteString(textutil.TruncateRunes(agent.Description, 200))
 		builder.WriteString("\n")
 	}
 
@@ -113,7 +114,7 @@ func BuildRouterPrompt(
 		default:
 			continue
 		}
-		builder.WriteString(truncateRunes(message.Content, 1000))
+		builder.WriteString(textutil.TruncateRunes(message.Content, 1000))
 		builder.WriteString("\n")
 	}
 
