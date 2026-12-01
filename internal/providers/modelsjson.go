@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -86,7 +87,15 @@ func BuildModelsFile(
 }
 
 func WriteModelsJSON(path string, file ModelsFile) error {
-	encoded, err := json.MarshalIndent(file, "", "  ")
+	existing, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	merged, err := mergeModelsFile(existing, file)
+	if err != nil {
+		return err
+	}
+	encoded, err := json.MarshalIndent(merged, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -109,10 +118,121 @@ func WriteModelsJSON(path string, file ModelsFile) error {
 		temp.Close()
 		return err
 	}
+	if err := temp.Sync(); err != nil {
+		temp.Close()
+		return err
+	}
 	if err := temp.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tempPath, path)
+}
+
+type rawModelsFile struct {
+	Providers map[string]json.RawMessage `json:"providers"`
+}
+
+// mergeModelsFile keeps providers and models that ATeam does not manage so
+// hand-edited models.json entries survive a rewrite. Only the providers and
+// models produced by BuildModelsFile are replaced.
+func mergeModelsFile(existing []byte, managed ModelsFile) (rawModelsFile, error) {
+	merged := rawModelsFile{Providers: map[string]json.RawMessage{}}
+	if len(bytes.TrimSpace(existing)) > 0 {
+		var current rawModelsFile
+		if err := json.Unmarshal(existing, &current); err != nil {
+			return rawModelsFile{}, fmt.Errorf(
+				"read existing models.json: %w", err,
+			)
+		}
+		for key, entry := range current.Providers {
+			merged.Providers[key] = entry
+		}
+	}
+	for key, entry := range managed.Providers {
+		raw, err := mergeProviderEntry(merged.Providers[key], entry)
+		if err != nil {
+			return rawModelsFile{}, fmt.Errorf("provider %s: %w", key, err)
+		}
+		merged.Providers[key] = raw
+	}
+	return merged, nil
+}
+
+func mergeProviderEntry(
+	existing json.RawMessage, managed ProviderEntry,
+) (json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if len(existing) > 0 {
+		if err := json.Unmarshal(existing, &fields); err != nil {
+			return nil, err
+		}
+	}
+	set := func(name string, value any, keep bool) error {
+		if !keep {
+			delete(fields, name)
+			return nil
+		}
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return err
+		}
+		fields[name] = encoded
+		return nil
+	}
+	if err := set("baseUrl", managed.BaseURL, true); err != nil {
+		return nil, err
+	}
+	if err := set("api", managed.API, true); err != nil {
+		return nil, err
+	}
+	if err := set("apiKey", managed.APIKey, managed.APIKey != ""); err != nil {
+		return nil, err
+	}
+	if err := set("compat", managed.Compat, len(managed.Compat) > 0); err != nil {
+		return nil, err
+	}
+	models, err := mergeModelEntries(fields["models"], managed.Models)
+	if err != nil {
+		return nil, err
+	}
+	fields["models"] = models
+	return json.Marshal(fields)
+}
+
+func mergeModelEntries(
+	existing json.RawMessage, managed []ModelEntry,
+) (json.RawMessage, error) {
+	managedIDs := make(map[string]bool, len(managed))
+	managedRaw := make([]json.RawMessage, 0, len(managed))
+	for _, entry := range managed {
+		encoded, err := json.Marshal(entry)
+		if err != nil {
+			return nil, err
+		}
+		managedRaw = append(managedRaw, encoded)
+		managedIDs[entry.ID] = true
+	}
+	merged := make([]json.RawMessage, 0, len(managedRaw))
+	if len(existing) > 0 {
+		var current []json.RawMessage
+		if err := json.Unmarshal(existing, &current); err != nil {
+			return nil, err
+		}
+		for _, raw := range current {
+			var head struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal(raw, &head); err != nil {
+				return nil, err
+			}
+			if managedIDs[head.ID] {
+				continue
+			}
+			merged = append(merged, raw)
+		}
+	}
+	merged = append(merged, managedRaw...)
+	return json.Marshal(merged)
 }
 
 func toModelEntry(model store.Model) (ModelEntry, error) {
