@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -73,13 +76,14 @@ func (r *PiRuntime) Runner(
 	ctx context.Context,
 	conversationID, agentID string,
 ) (*agent.Runner, func(), error) {
-	spec, err := r.buildSpec(conversationID, agentID)
+	spec, signature, err := r.buildSpec(conversationID, agentID)
 	if err != nil {
 		return nil, nil, err
 	}
 	client, release, err := r.pool.Acquire(
 		ctx,
 		piPoolKey{ConversationID: conversationID, AgentID: agentID},
+		signature,
 		func(context.Context) (*pihost.Client, error) {
 			client, err := pihost.Start(context.Background(), spec)
 			if err != nil {
@@ -166,15 +170,23 @@ func (r *PiRuntime) Route(ctx context.Context, conversationID, prompt string) (s
 	if err != nil {
 		return "", err
 	}
+	spec, err := piSpec(
+		r.dirs.Pi, provider.ProviderKey, model.ModelKey, leadSystemPrompt, env,
+	)
+	if err != nil {
+		return "", err
+	}
+	signature := launchSignature(spec, env,
+		provider.ProviderKey, provider.BaseURL, provider.APIType,
+		provider.CompatJSON, provider.EnvVar, model.ModelKey, leadSystemPrompt,
+	)
 
 	client, release, err := r.pool.Acquire(
 		ctx,
 		piPoolKey{ConversationID: conversationID, AgentID: routeAgentKey},
+		signature,
 		func(context.Context) (*pihost.Client, error) {
-			return startPi(
-				context.Background(), r.dirs.Pi, provider.ProviderKey, model.ModelKey,
-				leadSystemPrompt, env,
-			)
+			return pihost.Start(context.Background(), spec)
 		},
 	)
 	if err != nil {
@@ -209,10 +221,12 @@ func (r *PiRuntime) ResetSession(conversationID, agentID string) error {
 	return nil
 }
 
-func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, error) {
+func (r *PiRuntime) buildSpec(
+	conversationID, agentID string,
+) (pihost.Spec, string, error) {
 	agentRow, err := r.agents.Get(agentID)
 	if err != nil {
-		return pihost.Spec{}, fmt.Errorf("agent not found: %s", agentID)
+		return pihost.Spec{}, "", fmt.Errorf("agent not found: %s", agentID)
 	}
 	modelID := agentRow.ModelID
 	if modelID == "" && agentRow.IsSystem {
@@ -221,30 +235,30 @@ func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, erro
 		}
 	}
 	if modelID == "" {
-		return pihost.Spec{}, fmt.Errorf("agent has no model configured")
+		return pihost.Spec{}, "", fmt.Errorf("agent has no model configured")
 	}
 	model, err := r.providers.GetModel(modelID)
 	if err != nil {
-		return pihost.Spec{}, fmt.Errorf("model not found: %s", modelID)
+		return pihost.Spec{}, "", fmt.Errorf("model not found: %s", modelID)
 	}
 	if !model.Enabled {
-		return pihost.Spec{}, fmt.Errorf("model is disabled: %s", model.ModelKey)
+		return pihost.Spec{}, "", fmt.Errorf("model is disabled: %s", model.ModelKey)
 	}
 	provider, err := r.providers.GetProvider(model.ProviderID)
 	if err != nil {
-		return pihost.Spec{}, fmt.Errorf("provider not found for model: %s", model.ModelKey)
+		return pihost.Spec{}, "", fmt.Errorf("provider not found for model: %s", model.ModelKey)
 	}
 	if !provider.Enabled {
-		return pihost.Spec{}, fmt.Errorf("provider is disabled: %s", provider.Name)
+		return pihost.Spec{}, "", fmt.Errorf("provider is disabled: %s", provider.Name)
 	}
 
 	conversation, err := r.conversations.Get(conversationID)
 	if err != nil {
-		return pihost.Spec{}, fmt.Errorf("conversation not found: %s", conversationID)
+		return pihost.Spec{}, "", fmt.Errorf("conversation not found: %s", conversationID)
 	}
 	sessionPath, err := r.state.Get(conversationID, agentID)
 	if err != nil {
-		return pihost.Spec{}, err
+		return pihost.Spec{}, "", err
 	}
 
 	args := []string{
@@ -281,7 +295,7 @@ func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, erro
 
 	env, err := providercfg.EnvFor([]store.Provider{provider}, r.secrets)
 	if err != nil {
-		return pihost.Spec{}, err
+		return pihost.Spec{}, "", err
 	}
 	env["PI_OFFLINE"] = "1"
 	env["PI_TELEMETRY"] = "0"
@@ -296,15 +310,48 @@ func (r *PiRuntime) buildSpec(conversationID, agentID string) (pihost.Spec, erro
 
 	bin, err := ResolvePiBinary()
 	if err != nil {
-		return pihost.Spec{}, err
+		return pihost.Spec{}, "", err
 	}
 
-	return pihost.Spec{
+	spec := pihost.Spec{
 		Bin:  bin,
 		Args: args,
 		Dir:  dir,
 		Env:  env,
-	}, nil
+	}
+	signature := launchSignature(spec, env,
+		provider.ProviderKey, provider.BaseURL, provider.APIType,
+		provider.CompatJSON, provider.EnvVar, model.ModelKey,
+		agentRow.ThinkingLevel, agentRow.ToolsLevel,
+		systemPromptFor(agentRow),
+	)
+	return spec, signature, nil
+}
+
+// launchSignature identifies the configuration a pooled pi process was started
+// with, so a process is only reused while that configuration is unchanged.
+// Without it, edits to an agent's prompt, model or tools, a provider endpoint
+// or a rotated API key would keep running on the old process until it exits or
+// the idle TTL reclaims it.
+func launchSignature(spec pihost.Spec, env map[string]string, parts ...string) string {
+	hash := sha256.New()
+	write := func(values ...string) {
+		for _, value := range values {
+			_, _ = hash.Write([]byte(value))
+			_, _ = hash.Write([]byte{0})
+		}
+	}
+	write(spec.Bin, spec.Dir)
+	keys := make([]string, 0, len(env))
+	for key := range env {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		write(key + "=" + env[key])
+	}
+	write(parts...)
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 func systemPromptFor(agentRow store.Agent) string {

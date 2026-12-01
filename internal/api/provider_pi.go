@@ -16,14 +16,13 @@ func piBinary() (string, error) {
 	return ResolvePiBinary()
 }
 
-func startPi(
-	ctx context.Context,
+func piSpec(
 	piDir, providerKey, modelKey, systemPrompt string,
 	env map[string]string,
-) (*pihost.Client, error) {
+) (pihost.Spec, error) {
 	bin, err := piBinary()
 	if err != nil {
-		return nil, err
+		return pihost.Spec{}, err
 	}
 	args := []string{
 		"--mode", "rpc",
@@ -51,12 +50,24 @@ func startPi(
 	for key, value := range env {
 		childEnv[key] = value
 	}
-	return pihost.Start(ctx, pihost.Spec{
+	return pihost.Spec{
 		Bin:  bin,
 		Args: args,
 		Dir:  filepath.Dir(piDir),
 		Env:  childEnv,
-	})
+	}, nil
+}
+
+func startPi(
+	ctx context.Context,
+	piDir, providerKey, modelKey, systemPrompt string,
+	env map[string]string,
+) (*pihost.Client, error) {
+	spec, err := piSpec(piDir, providerKey, modelKey, systemPrompt, env)
+	if err != nil {
+		return nil, err
+	}
+	return pihost.Start(ctx, spec)
 }
 
 func runProviderTest(
