@@ -222,7 +222,7 @@ beforeEach(() => {
   eventCallbacks.confirmation = null;
   eventCallbacks.agentStatus = null;
   localStorage.removeItem("ateam.teamPanel.collapsed");
-  useUiStore.setState({ teamPanelCollapsed: false });
+  useUiStore.setState({ teamPanelCollapsed: false, lastRename: null });
   mocks.defaultConversationID.mockResolvedValue("c1");
   mocks.getMessages.mockResolvedValue([]);
   mocks.getConversation.mockResolvedValue(conversation);
@@ -855,5 +855,18 @@ describe("ChatPage", () => {
 
     expect(await screen.findByTestId("team-panel-members")).toBeInTheDocument();
     expect(localStorage.getItem("ateam.teamPanel.collapsed")).toBe("0");
+  });
+
+  it("updates the header title when the sidebar renames the conversation", async () => {
+    renderPage();
+
+    const header = await screen.findByRole("banner");
+    expect(await within(header).findByText("设计讨论")).toBeInTheDocument();
+
+    act(() => {
+      useUiStore.getState().recordConversationRename("c1", "改名后的会话");
+    });
+
+    expect(await within(header).findByText("改名后的会话")).toBeInTheDocument();
   });
 });

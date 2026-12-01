@@ -5,16 +5,20 @@ const TEAM_PANEL_STORAGE_KEY = "ateam.teamPanel.collapsed";
 
 export type SetupDialog = "teams" | "conversation" | null;
 
+export type RenameSignal = { id: string; title: string; version: number };
+
 type UiState = {
   panelCollapsed: boolean;
   teamPanelCollapsed: boolean;
   setupDialog: SetupDialog;
   sidebarVersion: number;
+  lastRename: RenameSignal | null;
   togglePanel: () => void;
   toggleTeamPanel: () => void;
   openSetupDialog: (dialog: SetupDialog) => void;
   closeSetupDialog: () => void;
   refreshSidebar: () => void;
+  recordConversationRename: (id: string, title: string) => void;
 };
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -22,6 +26,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   teamPanelCollapsed: localStorage.getItem(TEAM_PANEL_STORAGE_KEY) === "1",
   setupDialog: null,
   sidebarVersion: 0,
+  lastRename: null,
   togglePanel: () => {
     const next = !get().panelCollapsed;
     localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
@@ -36,4 +41,12 @@ export const useUiStore = create<UiState>((set, get) => ({
   closeSetupDialog: () => set({ setupDialog: null }),
   refreshSidebar: () =>
     set((state) => ({ sidebarVersion: state.sidebarVersion + 1 })),
+  recordConversationRename: (id, title) =>
+    set((state) => ({
+      lastRename: {
+        id,
+        title,
+        version: (state.lastRename?.version ?? 0) + 1,
+      },
+    })),
 }));
