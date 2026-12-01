@@ -194,6 +194,23 @@ type UsageEvent struct {
 	AgentID        string `json:"agentId"`
 }
 
+type AgentStatusEvent struct {
+	ConversationID string `json:"conversationId"`
+	AgentID        string `json:"agentId"`
+	Status         string `json:"status"`
+}
+
+// emitAgentStatus reports an agent's run state for the conversation team
+// panel: thinking while generating, tool while a tool call runs, and idle or
+// error when the run settles.
+func (s *ChatService) emitAgentStatus(conversationID, agentID, status string) {
+	s.emitFn("conversation:agent-status", AgentStatusEvent{
+		ConversationID: conversationID,
+		AgentID:        agentID,
+		Status:         status,
+	})
+}
+
 func toAPIMessage(message store.Message) Message {
 	out := Message{
 		ID:             message.ID,
@@ -546,8 +563,15 @@ func (s *ChatService) runReply(
 			round.completedTargets[agentID] = true
 		}
 		s.mu.Unlock()
+		finalStatus := "idle"
+		if reply.Status == "error" {
+			finalStatus = "error"
+		}
+		s.emitAgentStatus(round.conversationID, agentID, finalStatus)
 		s.finishPending(round)
 	}()
+
+	s.emitAgentStatus(round.conversationID, agentID, "thinking")
 
 	if ok, status, errText := s.requireToolsConfirmation(ctx, reply, agentID); !ok {
 		_ = s.messages.UpdateParts(reply.ID, "", "[]", "", status, errText)
@@ -626,6 +650,7 @@ func (s *ChatService) runReply(
 					Name: event.ToolCall.Name, Arguments: args,
 				},
 			})
+			s.emitAgentStatus(round.conversationID, agentID, "tool")
 		case agent.KindToolResult:
 			if event.ToolResult == nil {
 				return
@@ -636,6 +661,7 @@ func (s *ChatService) runReply(
 				MessageID: reply.ID,
 				Part:      toolResultPart(*event.ToolResult),
 			})
+			s.emitAgentStatus(round.conversationID, agentID, "thinking")
 		}
 	})
 	batcher.Close()

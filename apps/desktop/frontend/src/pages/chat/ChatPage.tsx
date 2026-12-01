@@ -4,6 +4,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   AtSign,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   FolderOpen,
   Gauge,
@@ -12,6 +14,7 @@ import {
   ShieldAlert,
   Square,
   Trash2,
+  Users,
   Wrench,
   X,
 } from "lucide-react";
@@ -25,6 +28,7 @@ import type {
 } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import type { Agent } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import {
+  onAgentStatus,
   onConversationError,
   onMessageCreated,
   onMessageDelta,
@@ -63,6 +67,15 @@ const VIRTUAL_SCROLL_THRESHOLD = 300;
 const VIRTUAL_ROW_ESTIMATE = 120;
 
 type Member = Pick<Agent, "id" | "name" | "role" | "avatarPath">;
+type TeamMember = Member & { enabled: boolean };
+
+const STATUS_DOT: Record<string, string> = {
+  idle: "bg-[var(--cd-color-success)]",
+  thinking: "bg-[var(--cd-color-warning)]",
+  tool: "bg-[var(--cd-color-warning)]",
+  error: "bg-[var(--cd-color-danger)]",
+  disabled: "bg-[var(--cd-color-text-subtle)]",
+};
 
 type PendingConfirmation = ToolConfirmationPayload & { agentName: string };
 
@@ -172,6 +185,11 @@ export function ChatPage() {
   const [workspacePath, setWorkspacePath] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([]);
+  const [agentStatuses, setAgentStatuses] = useState<Record<string, string>>(
+    {},
+  );
+  const [membersVersion, setMembersVersion] = useState(0);
   const [draft, setDraft] = useState("");
   const [mentions, setMentions] = useState<Member[]>([]);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
@@ -203,6 +221,8 @@ export function ChatPage() {
   const openSetupDialog = useUiStore((s) => s.openSetupDialog);
   const closeSetupDialog = useUiStore((s) => s.closeSetupDialog);
   const refreshSidebar = useUiStore((s) => s.refreshSidebar);
+  const teamPanelCollapsed = useUiStore((s) => s.teamPanelCollapsed);
+  const toggleTeamPanel = useUiStore((s) => s.toggleTeamPanel);
 
   const memberByID = useMemo(
     () => new Map(members.map((member) => [member.id, member])),
@@ -274,21 +294,45 @@ export function ChatPage() {
         setTitle(conversation.title ?? "");
         setWorkspacePath(conversation.workspacePath ?? "");
         setCanMarkRead(conversation.teamId !== "__local__");
+        const seeded: Record<string, string> = {};
+        for (const message of loaded) {
+          if (
+            message.role === "agent" &&
+            message.status === "streaming" &&
+            message.agentId
+          ) {
+            seeded[message.agentId] = "thinking";
+          }
+        }
+        setAgentStatuses(seeded);
         const [team, agents] = await Promise.all([
           TeamService.GetTeam(conversation.teamId).catch(() => null),
           AgentService.ListAgents().catch(() => [] as Agent[]),
         ]);
         if (cancelled) return;
         const memberIDs = new Set(team?.memberIds ?? []);
-        const memberRows = (agents ?? [])
-          .filter((agent) => memberIDs.has(agent.id) && agent.enabled)
-          .map((agent) => ({
+        const rows = (agents ?? []).filter((agent) =>
+          memberIDs.has(agent.id),
+        );
+        setTeamMembers(
+          rows.map((agent) => ({
             id: agent.id,
             name: agent.name,
             role: agent.role,
             avatarPath: agent.avatarPath,
-          }));
-        setMembers(memberRows);
+            enabled: agent.enabled,
+          })),
+        );
+        setMembers(
+          rows
+            .filter((agent) => agent.enabled)
+            .map((agent) => ({
+              id: agent.id,
+              name: agent.name,
+              role: agent.role,
+              avatarPath: agent.avatarPath,
+            })),
+        );
         if (conversation.teamId !== "__local__") {
           void ConversationService.MarkConversationRead(conversationID, 0)
             .then(() => refreshSidebar())
@@ -305,6 +349,8 @@ export function ChatPage() {
       setWorkspacePath(null);
       setMessages([]);
       setMembers([]);
+      setTeamMembers([]);
+      setAgentStatuses({});
       setStreamingIDs(new Set());
       setRoutingIDs(new Set());
       setLiveParts({});
@@ -325,7 +371,7 @@ export function ChatPage() {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [conversationID, refreshSidebar]);
+  }, [conversationID, refreshSidebar, membersVersion]);
 
   useEffect(() => {
     if (!conversationID) return;
@@ -473,6 +519,16 @@ export function ChatPage() {
       setUsageRefresh((current) => current + 1);
     });
 
+    const offStatus = onAgentStatus((event) => {
+      if (event.conversationId && event.conversationId !== conversationID) {
+        return;
+      }
+      setAgentStatuses((previous) => ({
+        ...previous,
+        [event.agentId]: event.status,
+      }));
+    });
+
     const offRouting = onRouting((event) => {
       if (event.conversationId !== conversationID) return;
       setRoutingIDs((previous) => {
@@ -525,6 +581,7 @@ export function ChatPage() {
       offDeleted();
       offPart();
       offUsage();
+      offStatus();
       offRouting();
       offConfirmation();
       offError();
@@ -900,290 +957,397 @@ export function ChatPage() {
   const pendingConfirmation = pendingConfirmations[0];
 
   return (
-    <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-line-subtle px-6 py-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[15px] font-semibold text-ink">
-            {title ||
-              (members.length > 0
-                ? t("chat.teamTitle")
-                : t("chat.defaultTitle"))}
-          </h1>
-          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-subtle">
-            <span className="shrink-0">
-              {members.length > 0
-                ? t("chat.membersHint", { count: members.length })
-                : t("chat.leadOnly")}
-            </span>
-            {workspacePath !== null && (
-              <span
-                className="inline-flex min-w-0 items-center gap-1"
-                title={workspacePath || t("chat.workspaceDefault")}
-                aria-label={`${t("chat.workspace")}: ${workspacePath || t("chat.workspaceDefault")}`}
-              >
-                <FolderOpen size={11} className="shrink-0" />
-                <span
-                  className={
-                    workspacePath ? "truncate font-mono" : "truncate"
-                  }
-                >
-                  {workspacePath || t("chat.workspaceDefault")}
-                </span>
+    <div className="flex h-full min-h-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex items-center justify-between border-b border-line-subtle px-6 py-3">
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[15px] font-semibold text-ink">
+              {title ||
+                (members.length > 0
+                  ? t("chat.teamTitle")
+                  : t("chat.defaultTitle"))}
+            </h1>
+            <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-subtle">
+              <span className="shrink-0">
+                {members.length > 0
+                  ? t("chat.membersHint", { count: members.length })
+                  : t("chat.leadOnly")}
               </span>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
-          {members.length > 0 && (
-            <div className="flex items-center -space-x-1.5">
-              {members.slice(0, 6).map((member) => (
-                <span key={member.id} title={member.name}>
-                  <AgentAvatar
-                    name={member.name}
-                    avatarPath={member.avatarPath}
-                    size={24}
-                  />
-                </span>
-              ))}
-            </div>
-          )}
-          <label
-            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-            title={
-              transcriptView.hasOverride
-                ? t("transcript.override")
-                : t("transcript.followWith", {
-                    view: t(`transcript.view.${transcriptView.globalView}`),
-                  })
-            }
-          >
-            <Eye size={12} className="shrink-0" />
-            <select
-              aria-label={t("transcript.label")}
-              className="cursor-pointer bg-transparent text-[11px] text-ink-muted outline-none"
-              value={transcriptView.hasOverride ? transcriptView.view : ""}
-              onChange={(event) => {
-                const value = event.target.value;
-                if (value === "") transcriptView.followGlobal();
-                else transcriptView.setView(value as TranscriptView);
-              }}
-            >
-              <option value="">{t("transcript.follow")}</option>
-              {TRANSCRIPT_VIEWS.map((option) => (
-                <option key={option} value={option}>
-                  {t(`transcript.view.${option}`)}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={11} className="shrink-0 text-ink-subtle" />
-          </label>
-          <button
-            type="button"
-            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-            onClick={() => setUsageOpen(true)}
-          >
-            <Gauge size={12} />
-            {t("chat.usage")}
-          </button>
-          <button
-            type="button"
-            className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
-            onClick={() => setToolLogsOpen(true)}
-          >
-            <Wrench size={12} />
-            {t("chat.tools")}
-          </button>
-        </div>
-      </header>
-
-      <div
-        ref={listRef}
-        data-testid="message-list"
-        data-virtualized={virtualized ? "true" : undefined}
-        className="flex-1 overflow-y-auto px-6 py-4"
-      >
-        {loading && (
-          <p className="text-center text-[12px] text-ink-subtle">
-            {t("common.loading")}
-          </p>
-        )}
-        {!loading && messages.length === 0 && (
-          <GettingStarted
-            onOpenTeams={() => openSetupDialog("teams")}
-            onOpenConversation={() => openSetupDialog("conversation")}
-          />
-        )}
-
-        {virtualized ? (
-          <div
-            className="relative w-full"
-            style={{ height: rowVirtualizer.getTotalSize() }}
-          >
-            {rowVirtualizer.getVirtualItems().map((item) => {
-              const message = messages[item.index];
-              if (!message) return null;
-              return (
-                <div
-                  key={message.id}
-                  data-index={item.index}
-                  ref={rowVirtualizer.measureElement}
-                  className="absolute left-0 top-0 w-full pb-4"
-                  style={{ transform: `translateY(${item.start}px)` }}
+              {workspacePath !== null && (
+                <span
+                  className="inline-flex min-w-0 items-center gap-1"
+                  title={workspacePath || t("chat.workspaceDefault")}
+                  aria-label={`${t("chat.workspace")}: ${workspacePath || t("chat.workspaceDefault")}`}
                 >
-                  {renderMessage(message)}
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {messages.map((message) => renderMessage(message))}
-          </div>
-        )}
-      </div>
-
-      <div className="border-t border-line-subtle p-3">
-        {error && (
-          <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
-            <span>{error}</span>
-            <button
-              type="button"
-              aria-label={t("chat.error.close")}
-              onClick={() => setError("")}
-            >
-              <X size={13} />
-            </button>
-          </div>
-        )}
-        {needsLeadModel ? (
-          <div className="rounded-lg border border-[var(--cd-color-warning-border)] bg-[var(--cd-color-warning-soft)] px-3 py-2 text-[12px] text-[var(--cd-color-warning)]">
-            {t("chat.leadGuard")}
-            <Link to="/settings" className="ml-1 underline">
-              {t("chat.leadGuard.link")}
-            </Link>
-          </div>
-        ) : (
-          <div className="relative">
-            {mentionQuery !== null && mentionMatches.length > 0 && (
-              <div
-                role="listbox"
-                aria-label={t("chat.mention.title")}
-                className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-[var(--cd-chat-popover-bg)] shadow-[var(--cd-shadow-md)]"
-              >
-                {mentionMatches.map((member) => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-ink hover:bg-[var(--cd-color-nav-bg)]"
-                    onClick={() => selectMention(member)}
+                  <FolderOpen size={11} className="shrink-0" />
+                  <span
+                    className={
+                      workspacePath ? "truncate font-mono" : "truncate"
+                    }
                   >
+                    {workspacePath || t("chat.workspaceDefault")}
+                  </span>
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+            {members.length > 0 && (
+              <div className="flex items-center -space-x-1.5">
+                {members.slice(0, 6).map((member) => (
+                  <span key={member.id} title={member.name}>
                     <AgentAvatar
                       name={member.name}
                       avatarPath={member.avatarPath}
-                      size={20}
+                      size={24}
                     />
-                    <span className="truncate">{member.name}</span>
-                    {member.role && (
-                      <span className="ml-auto text-[11px] text-ink-subtle">
-                        {member.role}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {mentions.length > 0 && (
-              <div className="mb-1.5 flex flex-wrap gap-1">
-                {mentions.map((member) => (
-                  <span
-                    key={member.id}
-                    className="inline-flex items-center gap-1 rounded-full bg-[var(--cd-color-accent-soft)] px-2 py-0.5 text-[11px] text-accent-strong"
-                  >
-                    @{member.name}
-                    <button
-                      type="button"
-                      aria-label={t("chat.mention.remove", { name: member.name })}
-                      onClick={() => removeMention(member.id)}
-                    >
-                      <X size={11} />
-                    </button>
                   </span>
                 ))}
               </div>
             )}
-
-            <div className="flex items-end gap-2 rounded-lg border border-line bg-[var(--cd-chat-input-bg)] p-2">
-              <button
-                type="button"
-                aria-label={t("chat.mention.button")}
-                title={t("chat.mention.button")}
-                disabled={members.length === 0}
-                className="grid size-8 shrink-0 place-items-center rounded-md text-ink-subtle hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-30"
-                onClick={() => {
-                  const next = `${draft}${draft && !draft.endsWith(" ") ? " " : ""}@`;
-                  setDraft(next);
-                  setMentionQuery("");
-                  inputRef.current?.focus();
-                }}
-              >
-                <AtSign size={15} />
-              </button>
-              <textarea
-                ref={inputRef}
-                className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink placeholder:text-ink-subtle"
-                placeholder={
-                  members.length > 0
-                    ? t("chat.placeholder.mentions")
-                    : t("chat.placeholder.lead")
-                }
-                value={draft}
-                onChange={(event) => handleDraftChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Escape") {
-                    setMentionQuery(null);
-                    return;
-                  }
-                  if (
-                    (event.key === "Enter" || event.key === "Tab") &&
-                    !event.shiftKey &&
-                    mentionQuery !== null &&
-                    mentionMatches.length > 0
-                  ) {
-                    event.preventDefault();
-                    selectMention(mentionMatches[0]);
-                    return;
-                  }
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    void submit();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                aria-label={t("chat.send")}
-                disabled={!draft.trim() || sending}
-                className="grid size-8 place-items-center rounded-md bg-accent text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
-                onClick={() => void submit()}
-              >
-                <Send size={15} />
-              </button>
-            </div>
-            <div className="mt-1 px-1 text-[11px] text-ink-subtle">
-              {streamingIDs.size > 0
-                ? t("chat.hint.queue")
-                : mentions.length > 0
-                  ? t("chat.hint.mentions", {
-                      names: mentions.map((member) => member.name).join(", "),
+            <label
+              className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              title={
+                transcriptView.hasOverride
+                  ? t("transcript.override")
+                  : t("transcript.followWith", {
+                      view: t(`transcript.view.${transcriptView.globalView}`),
                     })
-                  : t("chat.hint.lead")}
-            </div>
+              }
+            >
+              <Eye size={12} className="shrink-0" />
+              <select
+                aria-label={t("transcript.label")}
+                className="cursor-pointer bg-transparent text-[11px] text-ink-muted outline-none"
+                value={transcriptView.hasOverride ? transcriptView.view : ""}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "") transcriptView.followGlobal();
+                  else transcriptView.setView(value as TranscriptView);
+                }}
+              >
+                <option value="">{t("transcript.follow")}</option>
+                {TRANSCRIPT_VIEWS.map((option) => (
+                  <option key={option} value={option}>
+                    {t(`transcript.view.${option}`)}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={11} className="shrink-0 text-ink-subtle" />
+            </label>
+            <button
+              type="button"
+              className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              onClick={() => setUsageOpen(true)}
+            >
+              <Gauge size={12} />
+              {t("chat.usage")}
+            </button>
+            <button
+              type="button"
+              className="flex items-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              onClick={() => setToolLogsOpen(true)}
+            >
+              <Wrench size={12} />
+              {t("chat.tools")}
+            </button>
           </div>
-        )}
+        </header>
+
+        <div
+          ref={listRef}
+          data-testid="message-list"
+          data-virtualized={virtualized ? "true" : undefined}
+          className="flex-1 overflow-y-auto px-6 py-4"
+        >
+          {loading && (
+            <p className="text-center text-[12px] text-ink-subtle">
+              {t("common.loading")}
+            </p>
+          )}
+          {!loading && messages.length === 0 && (
+            <GettingStarted
+              onOpenTeams={() => openSetupDialog("teams")}
+              onOpenConversation={() => openSetupDialog("conversation")}
+            />
+          )}
+
+          {virtualized ? (
+            <div
+              className="relative w-full"
+              style={{ height: rowVirtualizer.getTotalSize() }}
+            >
+              {rowVirtualizer.getVirtualItems().map((item) => {
+                const message = messages[item.index];
+                if (!message) return null;
+                return (
+                  <div
+                    key={message.id}
+                    data-index={item.index}
+                    ref={rowVirtualizer.measureElement}
+                    className="absolute left-0 top-0 w-full pb-4"
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    {renderMessage(message)}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {messages.map((message) => renderMessage(message))}
+            </div>
+          )}
+        </div>
+
+        <div className="border-t border-line-subtle p-3">
+          {error && (
+            <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-[var(--cd-color-danger-border)] bg-[var(--cd-color-danger-soft)] px-3 py-2 text-[12px] text-danger">
+              <span>{error}</span>
+              <button
+                type="button"
+                aria-label={t("chat.error.close")}
+                onClick={() => setError("")}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+          {needsLeadModel ? (
+            <div className="rounded-lg border border-[var(--cd-color-warning-border)] bg-[var(--cd-color-warning-soft)] px-3 py-2 text-[12px] text-[var(--cd-color-warning)]">
+              {t("chat.leadGuard")}
+              <Link to="/settings" className="ml-1 underline">
+                {t("chat.leadGuard.link")}
+              </Link>
+            </div>
+          ) : (
+            <div className="relative">
+              {mentionQuery !== null && mentionMatches.length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label={t("chat.mention.title")}
+                  className="absolute bottom-full left-0 mb-2 w-64 overflow-hidden rounded-lg border border-line bg-[var(--cd-chat-popover-bg)] shadow-[var(--cd-shadow-md)]"
+                >
+                  {mentionMatches.map((member) => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-[12px] text-ink hover:bg-[var(--cd-color-nav-bg)]"
+                      onClick={() => selectMention(member)}
+                    >
+                      <AgentAvatar
+                        name={member.name}
+                        avatarPath={member.avatarPath}
+                        size={20}
+                      />
+                      <span className="truncate">{member.name}</span>
+                      {member.role && (
+                        <span className="ml-auto text-[11px] text-ink-subtle">
+                          {member.role}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {mentions.length > 0 && (
+                <div className="mb-1.5 flex flex-wrap gap-1">
+                  {mentions.map((member) => (
+                    <span
+                      key={member.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--cd-color-accent-soft)] px-2 py-0.5 text-[11px] text-accent-strong"
+                    >
+                      @{member.name}
+                      <button
+                        type="button"
+                        aria-label={t("chat.mention.remove", { name: member.name })}
+                        onClick={() => removeMention(member.id)}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex items-end gap-2 rounded-lg border border-line bg-[var(--cd-chat-input-bg)] p-2">
+                <button
+                  type="button"
+                  aria-label={t("chat.mention.button")}
+                  title={t("chat.mention.button")}
+                  disabled={members.length === 0}
+                  className="grid size-8 shrink-0 place-items-center rounded-md text-ink-subtle hover:bg-[var(--cd-color-nav-bg)] disabled:opacity-30"
+                  onClick={() => {
+                    const next = `${draft}${draft && !draft.endsWith(" ") ? " " : ""}@`;
+                    setDraft(next);
+                    setMentionQuery("");
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <AtSign size={15} />
+                </button>
+                <textarea
+                  ref={inputRef}
+                  className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-1 py-1.5 text-[13px] text-ink placeholder:text-ink-subtle"
+                  placeholder={
+                    members.length > 0
+                      ? t("chat.placeholder.mentions")
+                      : t("chat.placeholder.lead")
+                  }
+                  value={draft}
+                  onChange={(event) => handleDraftChange(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      setMentionQuery(null);
+                      return;
+                    }
+                    if (
+                      (event.key === "Enter" || event.key === "Tab") &&
+                      !event.shiftKey &&
+                      mentionQuery !== null &&
+                      mentionMatches.length > 0
+                    ) {
+                      event.preventDefault();
+                      selectMention(mentionMatches[0]);
+                      return;
+                    }
+                    if (event.key === "Enter" && !event.shiftKey) {
+                      event.preventDefault();
+                      void submit();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label={t("chat.send")}
+                  disabled={!draft.trim() || sending}
+                  className="grid size-8 place-items-center rounded-md bg-accent text-[var(--cd-color-text-on-accent)] disabled:opacity-40"
+                  onClick={() => void submit()}
+                >
+                  <Send size={15} />
+                </button>
+              </div>
+              <div className="mt-1 px-1 text-[11px] text-ink-subtle">
+                {streamingIDs.size > 0
+                  ? t("chat.hint.queue")
+                  : mentions.length > 0
+                    ? t("chat.hint.mentions", {
+                        names: mentions.map((member) => member.name).join(", "),
+                      })
+                    : t("chat.hint.lead")}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
+      {teamMembers.length > 0 && (
+        <aside
+          data-testid="team-panel"
+          aria-label={t("chat.teamPanel.title")}
+          className={
+            teamPanelCollapsed
+              ? "flex h-full w-9 shrink-0 flex-col items-center border-l border-line-subtle py-2"
+              : "flex h-full w-[260px] shrink-0 flex-col border-l border-line-subtle"
+          }
+        >
+          {teamPanelCollapsed ? (
+            <button
+              type="button"
+              aria-label={t("chat.teamPanel.expand")}
+              title={t("chat.teamPanel.expand")}
+              className="grid size-7 place-items-center rounded-md text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+              onClick={toggleTeamPanel}
+            >
+              <ChevronLeft size={15} />
+            </button>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border-b border-line-subtle px-3 py-2">
+                <span className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
+                  <Users size={13} />
+                  {t("chat.teamPanel.title")}
+                </span>
+                <button
+                  type="button"
+                  aria-label={t("chat.teamPanel.collapse")}
+                  title={t("chat.teamPanel.collapse")}
+                  className="grid size-6 place-items-center rounded-md text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                  onClick={toggleTeamPanel}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+              <div
+                data-testid="team-panel-members"
+                className="flex-1 overflow-y-auto px-2 py-2"
+              >
+                {teamMembers.map((member) => {
+                  const status = member.enabled
+                    ? (agentStatuses[member.id] ?? "idle")
+                    : "disabled";
+                  return (
+                    <div
+                      key={member.id}
+                      className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-[var(--cd-color-nav-bg)]"
+                    >
+                      <AgentAvatar
+                        name={member.name}
+                        avatarPath={member.avatarPath}
+                        size={22}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12px] text-ink">
+                          {member.name}
+                        </div>
+                        {member.role && (
+                          <div className="truncate text-[10px] text-ink-subtle">
+                            {member.role}
+                          </div>
+                        )}
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[10px] text-ink-subtle">
+                        <span
+                          className={`size-1.5 rounded-full ${
+                            STATUS_DOT[status] ?? STATUS_DOT.idle
+                          }`}
+                        />
+                        {t(`chat.teamPanel.status.${status}`)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="border-t border-line-subtle px-3 py-2">
+                <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-ink-subtle">
+                  <FolderOpen size={11} />
+                  {t("chat.teamPanel.workspace")}
+                </div>
+                <div
+                  className={
+                    workspacePath
+                      ? "mt-1 truncate font-mono text-[11px] text-ink-muted"
+                      : "mt-1 truncate text-[11px] text-ink-subtle"
+                  }
+                  title={workspacePath || t("chat.workspaceDefault")}
+                >
+                  {workspacePath || t("chat.workspaceDefault")}
+                </div>
+                <button
+                  type="button"
+                  className="mt-2 flex w-full items-center justify-center gap-1 rounded-md border border-line px-2 py-1 text-[11px] text-ink-muted hover:bg-[var(--cd-color-nav-bg)]"
+                  onClick={() => openSetupDialog("teams")}
+                >
+                  <Users size={12} />
+                  {t("chat.teamPanel.edit")}
+                </button>
+              </div>
+            </>
+          )}
+        </aside>
+      )}
 
       {pendingConfirmation && (
         <div
@@ -1237,7 +1401,10 @@ export function ChatPage() {
       <TeamsDialog
         open={setupDialog === "teams"}
         onClose={closeSetupDialog}
-        onChanged={refreshSidebar}
+        onChanged={() => {
+          refreshSidebar();
+          setMembersVersion((version) => version + 1);
+        }}
       />
       <NewConversationDialog
         open={setupDialog === "conversation"}

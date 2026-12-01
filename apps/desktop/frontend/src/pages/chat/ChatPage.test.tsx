@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -51,6 +51,7 @@ const eventCallbacks = vi.hoisted(() => ({
   created: null as ((message: Record<string, unknown>) => void) | null,
   routing: null as ((event: Record<string, unknown>) => void) | null,
   confirmation: null as ((event: Record<string, unknown>) => void) | null,
+  agentStatus: null as ((event: Record<string, unknown>) => void) | null,
 }));
 
 vi.mock("../../lib/events", () => ({
@@ -72,10 +73,15 @@ vi.mock("../../lib/events", () => ({
     return () => {};
   },
   onConversationError: () => () => {},
+  onAgentStatus: (cb: (event: Record<string, unknown>) => void) => {
+    eventCallbacks.agentStatus = cb;
+    return () => {};
+  },
 }));
 
 import { ChatPage } from "./ChatPage";
 import { useSettingsStore } from "../../stores/settings";
+import { useUiStore } from "../../stores/ui";
 import {
   getSessionTranscriptView,
   resetTranscriptViewsForTest,
@@ -108,6 +114,14 @@ const alice = {
   isSystem: false,
   createdAt: "",
   updatedAt: "",
+};
+
+const bob = {
+  ...alice,
+  id: "b",
+  name: "Bob",
+  role: "前端",
+  enabled: false,
 };
 
 function setLeadModel(modelID = "model-1") {
@@ -206,6 +220,9 @@ beforeEach(() => {
   eventCallbacks.created = null;
   eventCallbacks.routing = null;
   eventCallbacks.confirmation = null;
+  eventCallbacks.agentStatus = null;
+  localStorage.removeItem("ateam.teamPanel.collapsed");
+  useUiStore.setState({ teamPanelCollapsed: false });
   mocks.defaultConversationID.mockResolvedValue("c1");
   mocks.getMessages.mockResolvedValue([]);
   mocks.getConversation.mockResolvedValue(conversation);
@@ -270,16 +287,18 @@ describe("ChatPage", () => {
 
     renderPage();
 
+    const header = await screen.findByRole("banner");
     expect(
-      await screen.findByText("/Users/dev/ateam-demo"),
+      await within(header).findByText("/Users/dev/ateam-demo"),
     ).toBeInTheDocument();
   });
 
   it("shows the app data directory fallback without a workspace", async () => {
     renderPage();
 
+    const header = await screen.findByRole("banner");
     expect(
-      await screen.findByText("使用应用数据目录"),
+      await within(header).findByText("使用应用数据目录"),
     ).toBeInTheDocument();
   });
 
@@ -760,5 +779,81 @@ describe("ChatPage", () => {
     const dialog = screen.getByText(/先配置主 Agent 模型/);
     expect(dialog).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/发消息/)).not.toBeInTheDocument();
+  });
+
+  it("shows team members with live status from agent-status events", async () => {
+    mocks.getTeam.mockResolvedValue({
+      id: "t1",
+      name: "Team",
+      memberIds: ["a", "b"],
+      isSystem: false,
+      createdAt: "",
+      updatedAt: "",
+    });
+    mocks.listAgents.mockResolvedValue([alice, bob]);
+
+    renderPage();
+
+    const panel = await screen.findByTestId("team-panel");
+    expect(within(panel).getByText("Alice")).toBeInTheDocument();
+    expect(within(panel).getByText("在线")).toBeInTheDocument();
+    expect(within(panel).getByText("已停用")).toBeInTheDocument();
+
+    act(() => {
+      eventCallbacks.agentStatus?.({
+        conversationId: "c1",
+        agentId: "a",
+        status: "thinking",
+      });
+    });
+    expect(within(panel).getByText("思考中")).toBeInTheDocument();
+
+    act(() => {
+      eventCallbacks.agentStatus?.({
+        conversationId: "c1",
+        agentId: "a",
+        status: "tool",
+      });
+    });
+    expect(within(panel).getByText("调用工具")).toBeInTheDocument();
+
+    act(() => {
+      eventCallbacks.agentStatus?.({
+        conversationId: "c1",
+        agentId: "a",
+        status: "error",
+      });
+    });
+    expect(within(panel).getByText("异常")).toBeInTheDocument();
+
+    act(() => {
+      eventCallbacks.agentStatus?.({
+        conversationId: "c1",
+        agentId: "a",
+        status: "idle",
+      });
+    });
+    expect(within(panel).getByText("在线")).toBeInTheDocument();
+  });
+
+  it("collapses the team panel and persists the choice", async () => {
+    renderPage();
+
+    const panel = await screen.findByTestId("team-panel");
+    expect(within(panel).getByTestId("team-panel-members")).toBeInTheDocument();
+
+    await userEvent.click(
+      within(panel).getByRole("button", { name: "收起团队面板" }),
+    );
+
+    expect(screen.queryByTestId("team-panel-members")).not.toBeInTheDocument();
+    expect(localStorage.getItem("ateam.teamPanel.collapsed")).toBe("1");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "展开团队面板" }),
+    );
+
+    expect(await screen.findByTestId("team-panel-members")).toBeInTheDocument();
+    expect(localStorage.getItem("ateam.teamPanel.collapsed")).toBe("0");
   });
 });

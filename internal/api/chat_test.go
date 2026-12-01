@@ -95,6 +95,59 @@ func deltaRunner(
 	}
 }
 
+type agentStatusPayload struct {
+	ConversationID string `json:"conversationId"`
+	AgentID        string `json:"agentId"`
+	Status         string `json:"status"`
+}
+
+type statusCapture struct {
+	mu       sync.Mutex
+	statuses []string
+	done     chan struct{}
+	once     sync.Once
+}
+
+func (c *statusCapture) snapshot() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.statuses...)
+}
+
+// captureAgentStatuses records conversation:agent-status events and signals
+// done once the terminal status arrives.
+func captureAgentStatuses(
+	t *testing.T, svc *ChatService, terminal string,
+) *statusCapture {
+	t.Helper()
+	capture := &statusCapture{done: make(chan struct{})}
+	svc.emitFn = func(name string, data any) {
+		if name != "conversation:agent-status" {
+			return
+		}
+		payload, err := json.Marshal(data)
+		if err != nil {
+			t.Errorf("marshal agent status: %v", err)
+			return
+		}
+		var parsed agentStatusPayload
+		if err := json.Unmarshal(payload, &parsed); err != nil {
+			t.Errorf("decode agent status %s: %v", payload, err)
+			return
+		}
+		if parsed.ConversationID != "__default__" || parsed.AgentID != "__lead__" {
+			t.Errorf("unexpected agent status payload: %s", payload)
+		}
+		capture.mu.Lock()
+		capture.statuses = append(capture.statuses, parsed.Status)
+		capture.mu.Unlock()
+		if parsed.Status == terminal {
+			capture.once.Do(func() { close(capture.done) })
+		}
+	}
+	return capture
+}
+
 func captureDeltas(svc *ChatService) (*[]Delta, *sync.Mutex, <-chan Message) {
 	deltas := &[]Delta{}
 	var mu sync.Mutex
@@ -187,8 +240,7 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 		mu.Lock()
 		names = append(names, name)
 		mu.Unlock()
-		if message, ok := data.(Message); ok &&
-			message.Role == "agent" && message.Status == "done" {
+		if status, ok := data.(AgentStatusEvent); ok && status.Status == "idle" {
 			close(done)
 		}
 	}
@@ -206,8 +258,10 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 	want := []string{
 		"conversation:message-created",
 		"conversation:message-created",
+		"conversation:agent-status",
 		"conversation:message-delta",
 		"conversation:message-updated",
+		"conversation:agent-status",
 	}
 	if len(names) != len(want) {
 		t.Fatalf("events = %#v, want %#v", names, want)
@@ -228,6 +282,70 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 	}
 	if messages[1].Content != "Hi" || messages[1].Status != "done" {
 		t.Fatalf("unexpected reply: %#v", messages[1])
+	}
+}
+
+func TestRunEmitsAgentStatusEvents(t *testing.T) {
+	events := make(chan json.RawMessage, 8)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"thinking_delta","delta":"hmm"}}`)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"toolcall_end","toolCall":{"id":"c1","name":"read","arguments":{}}}}`)
+	events <- json.RawMessage(`{"type":"tool_execution_end","toolCallId":"c1","toolName":"read","result":{"content":[{"type":"text","text":"ok"}]},"isError":false}`)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"done"}}`)
+	events <- json.RawMessage(`{"type":"agent_settled"}`)
+	close(events)
+	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	})
+	capture := captureAgentStatuses(t, svc, "idle")
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-capture.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for idle status")
+	}
+
+	got := capture.snapshot()
+	want := []string{"thinking", "tool", "thinking", "idle"}
+	if len(got) != len(want) {
+		t.Fatalf("statuses = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("statuses = %#v, want %#v", got, want)
+		}
+	}
+}
+
+func TestRunEmitsErrorAgentStatus(t *testing.T) {
+	events := make(chan json.RawMessage, 2)
+	events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"partial"}}`)
+	close(events)
+	svc := newTestChatService(t, func(context.Context, string, string) (*agent.Runner, func(), error) {
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	})
+	capture := captureAgentStatuses(t, svc, "error")
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-capture.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for error status")
+	}
+
+	got := capture.snapshot()
+	want := []string{"thinking", "error"}
+	if len(got) != len(want) {
+		t.Fatalf("statuses = %#v, want %#v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("statuses = %#v, want %#v", got, want)
+		}
 	}
 }
 
