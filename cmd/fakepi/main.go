@@ -22,6 +22,7 @@ func main() {
 	appendFile(os.Args[0]+".start.log", "start\n")
 	appendFile(os.Args[0]+".env.log", strings.Join(os.Environ(), "\n")+"\n")
 	hang := fileExists(os.Args[0] + ".hang")
+	flood := fileExists(os.Args[0] + ".flood")
 	if hang {
 		spawnChild(os.Args[0] + ".child.pid")
 	}
@@ -48,6 +49,11 @@ func main() {
 		switch cmd.Type {
 		case "prompt":
 			respond(enc, cmd, true, "")
+			if flood {
+				// Simulate a busy agent whose event stream outpaces the host.
+				floodStream(enc)
+				continue
+			}
 			if marker := os.Args[0] + ".crash-once"; fileExists(marker) {
 				_ = os.Remove(marker)
 				crashStream(enc)
@@ -171,6 +177,19 @@ func crashStream(enc *json.Encoder) {
 	fmt.Fprintln(os.Stderr, "fakepi crashed: boom")
 	time.Sleep(100 * time.Millisecond)
 	os.Exit(7)
+}
+
+func floodStream(enc *json.Encoder) {
+	for i := 0; i < 5000; i++ {
+		emit(enc, map[string]any{
+			"type": "message_update",
+			"assistantMessageEvent": map[string]any{
+				"type": "text_delta", "contentIndex": 0,
+				"delta": fmt.Sprintf("chunk-%d", i),
+			},
+		})
+	}
+	emit(enc, map[string]any{"type": "agent_settled"})
 }
 
 func split(text string) []string {

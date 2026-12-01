@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -114,6 +115,61 @@ func TestDoneClosesWhenProcessExits(t *testing.T) {
 	case <-client.Done():
 	case <-time.After(5 * time.Second):
 		t.Fatal("timeout waiting for Done")
+	}
+}
+
+// TestCloseReturnsWhenEventConsumerStops stops reading a flood of events, then
+// closes the client: the dispatcher must not keep Close waiting forever on a
+// full event channel, and no goroutine may be left behind.
+func TestCloseReturnsWhenEventConsumerStops(t *testing.T) {
+	bin := buildFake(t)
+	if err := os.WriteFile(bin+".flood", []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	previousGrace := closeGrace
+	closeGrace = 100 * time.Millisecond
+	t.Cleanup(func() { closeGrace = previousGrace })
+
+	baseline := runtime.NumGoroutine()
+	client, err := Start(context.Background(), Spec{Bin: bin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := client.Prompt(ctx, "flood"); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 10; i++ {
+		select {
+		case _, ok := <-client.Events():
+			if !ok {
+				t.Fatal("event stream closed before the consumer stopped")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timeout waiting for events")
+		}
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		_ = client.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close blocked after the event consumer stopped")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && runtime.NumGoroutine() > baseline {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if left := runtime.NumGoroutine(); left > baseline {
+		t.Fatalf("goroutines = %d, want <= %d", left, baseline)
 	}
 }
 
