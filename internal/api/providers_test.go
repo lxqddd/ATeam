@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/lxqddd/ATeam/internal/app"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
 )
@@ -26,7 +28,7 @@ func newTestProviderService(t *testing.T) (*ProviderService, *store.ProviderRepo
 	repo := store.NewProviderRepo(db)
 	settings := store.NewSettingsRepo(db)
 	secrets := secret.NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
-	svc := NewProviderService(repo, settings, secrets, t.TempDir())
+	svc := NewProviderService(repo, settings, secrets, t.TempDir(), app.NewRedactor())
 	return svc, repo, settings, db
 }
 
@@ -473,7 +475,7 @@ func TestProviderKeySavedToAuthFile(t *testing.T) {
 	authPath := filepath.Join(dir, "auth.json")
 	secrets := secret.NewStore(authPath, filepath.Join(dir, "secrets.json"))
 	repo := store.NewProviderRepo(db)
-	svc := NewProviderService(repo, store.NewSettingsRepo(db), secrets, t.TempDir())
+	svc := NewProviderService(repo, store.NewSettingsRepo(db), secrets, t.TempDir(), app.NewRedactor())
 	provider, err := svc.AddPreset("deepseek")
 	if err != nil {
 		t.Fatal(err)
@@ -551,5 +553,70 @@ func TestSaveModel(t *testing.T) {
 	models, err := repo.ListModels(provider.ID)
 	if err != nil || len(models) != 1 {
 		t.Fatalf("unexpected models: %#v %v", models, err)
+	}
+}
+
+func TestProviderTestRedactsKeyFromError(t *testing.T) {
+	svc, repo, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("deepseek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.UpsertModel(store.Model{
+		ProviderID: provider.ID, ModelKey: "deepseek-chat",
+		DisplayName: "DeepSeek Chat", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const key = "sk-test-abcdefgh12345678"
+	if err := svc.secrets.SetKey(provider.ID, provider.ProviderKey, key); err != nil {
+		t.Fatal(err)
+	}
+	svc.testFn = func(
+		_ context.Context, _ store.Provider, _ store.Model,
+		env map[string]string, _ string,
+	) (ProviderTestResult, error) {
+		return ProviderTestResult{}, fmt.Errorf(
+			"401 unauthorized: key=%s", env["DEEPSEEK_API_KEY"],
+		)
+	}
+
+	result, err := svc.TestProvider(provider.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(result.Error, key) {
+		t.Fatalf("key leaked into test result: %s", result.Error)
+	}
+	if !strings.Contains(result.Error, "401 unauthorized") {
+		t.Fatalf("non-sensitive error was lost: %s", result.Error)
+	}
+}
+
+func TestFetchModelsRedactsKeyFromError(t *testing.T) {
+	svc, _, _, _ := newTestProviderService(t)
+	provider, err := svc.AddPreset("deepseek")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "sk-test-abcdefgh12345678"
+	if err := svc.secrets.SetKey(provider.ID, provider.ProviderKey, key); err != nil {
+		t.Fatal(err)
+	}
+	svc.fetchFn = func(
+		_ context.Context, _ store.Provider, env map[string]string, _ string,
+	) ([]ModelInfo, error) {
+		return nil, fmt.Errorf("bad key %s", env["DEEPSEEK_API_KEY"])
+	}
+
+	_, err = svc.FetchModels(provider.ID)
+	if err == nil {
+		t.Fatal("expected fetch error")
+	}
+	if strings.Contains(err.Error(), key) {
+		t.Fatalf("key leaked into error: %v", err)
+	}
+	if !strings.Contains(err.Error(), "bad key") {
+		t.Fatalf("non-sensitive error was lost: %v", err)
 	}
 }

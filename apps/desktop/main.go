@@ -26,17 +26,20 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	logger, closeLog, err := app.NewLogger(dirs.Root)
+	logger, redactor, closeLog, err := app.NewLogger(dirs.Root)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer closeLog()
+	fatal := func(err error) {
+		log.Fatal(redactor.Redact(err.Error()))
+	}
 	logger.Info("starting ATeam", "dataDir", dirs.Root)
 
 	if os.Getenv("ATEAM_CHECK_PI") == "1" {
 		version, err := api.PiVersion()
 		if err != nil {
-			log.Fatal(err)
+			fatal(err)
 		}
 		fmt.Println(version)
 		return
@@ -77,17 +80,17 @@ func main() {
 
 	db, err := store.Open(dirs.DB)
 	if err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	defer db.Close()
 	if err := store.Migrate(db); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	logger.Info("database ready", "path", dirs.DB)
 
 	messages := store.NewMessageRepo(db)
 	if count, err := messages.MarkInterruptedStreaming(); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	} else if count > 0 {
 		logger.Info("marked interrupted messages", "count", count)
 	}
@@ -98,9 +101,16 @@ func main() {
 		filepath.Join(dirs.Root, "auth.json"),
 		filepath.Join(dirs.Root, "secrets.json"),
 	)
-	providerService := api.NewProviderService(providerRepo, settingsRepo, secrets, dirs.Pi)
+	if keys, err := secrets.ListKeys(); err != nil {
+		logger.Warn("failed to load provider keys for redaction", "error", err)
+	} else {
+		redactor.RegisterAll(keys)
+	}
+	providerService := api.NewProviderService(
+		providerRepo, settingsRepo, secrets, dirs.Pi, redactor,
+	)
 	if err := providerService.RefreshModelsConfig(); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 	logger.Info("pi models config ready")
 	agentRepo := store.NewAgentRepo(db)
@@ -112,7 +122,7 @@ func main() {
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
 	backgroundsService := api.NewBackgroundService(settingsRepo, dirs.Backgrounds)
-	dataService := api.NewDataService(dirs, db)
+	dataService := api.NewDataService(dirs, db, redactor)
 	avatars := media.NewHandler("/media/avatars", dirs.Avatars)
 	backgrounds := media.NewHandler("/media/backgrounds", dirs.Backgrounds)
 
@@ -249,6 +259,6 @@ func main() {
 	})
 
 	if err := wailsApp.Run(); err != nil {
-		log.Fatal(err)
+		fatal(err)
 	}
 }

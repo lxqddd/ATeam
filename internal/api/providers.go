@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/lxqddd/ATeam/internal/app"
 	providercfg "github.com/lxqddd/ATeam/internal/providers"
 	"github.com/lxqddd/ATeam/internal/secret"
 	"github.com/lxqddd/ATeam/internal/store"
@@ -52,6 +54,7 @@ type ProviderService struct {
 	settings *store.SettingsRepo
 	secrets  secret.ProviderKeys
 	piDir    string
+	redactor *app.Redactor
 	testFn   providerTestFunc
 	fetchFn  fetchModelsFunc
 }
@@ -61,10 +64,11 @@ func NewProviderService(
 	settings *store.SettingsRepo,
 	secrets secret.ProviderKeys,
 	piDir string,
+	redactor *app.Redactor,
 ) *ProviderService {
 	return &ProviderService{
 		repo: repo, settings: settings, secrets: secrets, piDir: piDir,
-		testFn: runProviderTest, fetchFn: runFetchModels,
+		redactor: redactor, testFn: runProviderTest, fetchFn: runFetchModels,
 	}
 }
 
@@ -225,6 +229,7 @@ func (s *ProviderService) UpdateProvider(id string, input ProviderInput) (store.
 			if err := s.secrets.SetKey(id, provider.ProviderKey, key); err != nil {
 				return store.Provider{}, err
 			}
+			s.redactor.Register(key)
 			_ = s.secrets.DeleteKey(id, oldProviderKey)
 		}
 	}
@@ -340,6 +345,7 @@ func (s *ProviderService) SaveProviderKey(id, apiKey string) error {
 	if err := s.secrets.SetKey(provider.ID, provider.ProviderKey, apiKey); err != nil {
 		return err
 	}
+	s.redactor.Register(apiKey)
 	if provider.EnvVar == "" {
 		provider.EnvVar = providercfg.EnvVarFor(provider.ProviderKey)
 		if err := s.repo.UpdateProvider(provider); err != nil {
@@ -380,6 +386,7 @@ func (s *ProviderService) TestProvider(id string) (ProviderTestResult, error) {
 	if err != nil {
 		return ProviderTestResult{}, err
 	}
+	s.registerEnvSecrets(env)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -387,7 +394,7 @@ func (s *ProviderService) TestProvider(id string) (ProviderTestResult, error) {
 	if testErr != nil {
 		result.Success = false
 		result.Model = model.ModelKey
-		result.Error = testErr.Error()
+		result.Error = s.redactor.Redact(testErr.Error())
 	}
 	status := "ok"
 	if !result.Success {
@@ -411,12 +418,13 @@ func (s *ProviderService) FetchModels(id string) ([]store.Model, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.registerEnvSecrets(env)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	infos, err := s.fetchFn(ctx, provider, env, s.piDir)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(s.redactor.Redact(err.Error()))
 	}
 
 	existing, err := s.repo.ListModels(id)
@@ -494,6 +502,14 @@ func mergeFetchedModel(providerID string, existing *store.Model, info ModelInfo)
 
 func (s *ProviderService) RefreshModelsConfig() error {
 	return s.writeConfig()
+}
+
+// registerEnvSecrets makes keys handed to a pi process redactable before any
+// error from that process can reach a log or the frontend.
+func (s *ProviderService) registerEnvSecrets(env map[string]string) {
+	for _, value := range env {
+		s.redactor.Register(value)
+	}
 }
 
 func (s *ProviderService) writeConfig() error {

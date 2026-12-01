@@ -89,6 +89,28 @@ func (a *AuthFile) DeleteKey(providerID, providerKey string) error {
 	return a.save(values)
 }
 
+// ListKeys returns every API key stored in the auth file so callers can
+// register them with the log redactor.
+func (a *AuthFile) ListKeys() ([]string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	values, err := a.load()
+	if err != nil {
+		return nil, err
+	}
+	keys := make([]string, 0, len(values))
+	for _, raw := range values {
+		var entry authEntry
+		if err := json.Unmarshal(raw, &entry); err != nil {
+			continue
+		}
+		if entry.Type == "api" && entry.Key != "" {
+			keys = append(keys, entry.Key)
+		}
+	}
+	return keys, nil
+}
+
 func (a *AuthFile) load() (map[string]json.RawMessage, error) {
 	data, err := os.ReadFile(a.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -157,7 +179,7 @@ type MigratingStore struct {
 
 // NewStore returns the auth-file store, lazily migrating keys from the old
 // keychain/secrets.json storage the first time they are read.
-func NewStore(authPath, legacyFallbackPath string) ProviderKeys {
+func NewStore(authPath, legacyFallbackPath string) *MigratingStore {
 	return &MigratingStore{
 		auth: NewAuthFile(authPath),
 		legacy: &HybridStore{
@@ -198,6 +220,10 @@ func (m *MigratingStore) DeleteKey(providerID, providerKey string) error {
 	err := m.auth.DeleteKey(providerID, providerKey)
 	_ = m.legacy.Delete(legacyService(providerID), "api_key")
 	return err
+}
+
+func (m *MigratingStore) ListKeys() ([]string, error) {
+	return m.auth.ListKeys()
 }
 
 func legacyService(providerID string) string {
