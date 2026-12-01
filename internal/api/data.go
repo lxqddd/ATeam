@@ -23,15 +23,19 @@ const dataAppVersion = "0.1.0"
 type DataService struct {
 	dirs       app.Dirs
 	db         *sql.DB
+	redactor   *app.Redactor
 	chooseSave func(defaultName string) (string, error)
 	openPath   func(path string) error
 	piVersion  func() string
 }
 
-func NewDataService(dirs app.Dirs, db *sql.DB) *DataService {
+func NewDataService(
+	dirs app.Dirs, db *sql.DB, redactor *app.Redactor,
+) *DataService {
 	return &DataService{
 		dirs:       dirs,
 		db:         db,
+		redactor:   redactor,
 		chooseSave: chooseSavePath,
 		openPath:   openWithSystem,
 		piVersion:  readPiVersion,
@@ -180,11 +184,16 @@ func (s *DataService) ExportDiagnostics() (string, error) {
 	for _, candidate := range []string{
 		logPath, logPath + ".1", logPath + ".2", logPath + ".3",
 	} {
-		if _, err := os.Stat(candidate); err != nil {
-			continue
+		content, err := os.ReadFile(candidate)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return fail(err)
 		}
-		if err := addFileToZip(
-			archive, candidate, "logs/"+filepath.Base(candidate),
+		if err := addBytesToZip(
+			archive, "logs/"+filepath.Base(candidate),
+			[]byte(s.redactor.Redact(string(content))),
 		); err != nil {
 			return fail(err)
 		}

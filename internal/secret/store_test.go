@@ -112,3 +112,44 @@ func TestMigratingStoreImportsLegacyKey(t *testing.T) {
 		t.Fatalf("auth file missing migrated key: %q %v", value, err)
 	}
 }
+
+func TestAuthFileListKeys(t *testing.T) {
+	store := NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
+	if keys, err := store.ListKeys(); err != nil || len(keys) != 0 {
+		t.Fatalf("unexpected empty list: %#v %v", keys, err)
+	}
+	if err := store.SetKey("p1", "deepseek", "sk-one"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetKey("p2", "openai", "sk-two"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := store.ListKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 {
+		t.Fatalf("unexpected keys: %#v", keys)
+	}
+	found := map[string]bool{}
+	for _, key := range keys {
+		found[key] = true
+	}
+	if !found["sk-one"] || !found["sk-two"] {
+		t.Fatalf("missing keys: %#v", keys)
+	}
+}
+
+func TestMigratingStoreListKeys(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(
+		filepath.Join(dir, "auth.json"), filepath.Join(dir, "secrets.json"),
+	)
+	if err := store.SetKey("p1", "deepseek", "sk-file"); err != nil {
+		t.Fatal(err)
+	}
+	keys, err := store.ListKeys()
+	if err != nil || len(keys) != 1 || keys[0] != "sk-file" {
+		t.Fatalf("unexpected keys: %#v %v", keys, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lxqddd/ATeam/internal/app"
@@ -37,7 +38,7 @@ func newDataServiceForTest(t *testing.T) (*DataService, app.Dirs) {
 	if err := store.Migrate(db); err != nil {
 		t.Fatal(err)
 	}
-	service := NewDataService(dirs, db)
+	service := NewDataService(dirs, db, app.NewRedactor())
 	service.piVersion = func() string { return "1.2.3" }
 	return service, dirs
 }
@@ -184,4 +185,40 @@ func indexOfString(value, want string) int {
 		}
 	}
 	return -1
+}
+
+func TestExportDiagnosticsRedactsSecrets(t *testing.T) {
+	service, dirs := newDataServiceForTest(t)
+	const key = "sk-ant-api03-log-secret"
+	service.redactor.Register(key)
+	logPath := filepath.Join(dirs.Root, "ateam.log")
+	if err := os.WriteFile(
+		logPath, []byte(`{"msg":"request failed key=`+key+`"}`), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(
+		logPath+".1", []byte(`{"msg":"older failure key=`+key+`"}`), 0o600,
+	); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(t.TempDir(), "diagnostics.zip")
+	service.chooseSave = func(string) (string, error) { return destination, nil }
+
+	if _, err := service.ExportDiagnostics(); err != nil {
+		t.Fatal(err)
+	}
+	entries := readZipEntries(t, destination)
+	for _, name := range []string{"logs/ateam.log", "logs/ateam.log.1"} {
+		body, ok := entries[name]
+		if !ok {
+			t.Fatalf("missing zip entry %s", name)
+		}
+		if strings.Contains(body, key) {
+			t.Fatalf("secret leaked into %s: %s", name, body)
+		}
+		if !strings.Contains(body, "msg") {
+			t.Fatalf("non-sensitive log content lost from %s: %s", name, body)
+		}
+	}
 }
