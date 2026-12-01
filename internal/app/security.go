@@ -21,3 +21,16 @@ func ContentSecurityPolicyMiddleware(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// RendererMiddleware selects the asset middleware for renderer responses.
+// Production serves the embedded assets itself, so it keeps the strict policy.
+// A frontend dev server (wails3 dev) sends its own policy granting the React
+// refresh preamble and HMR websockets; the reverse proxy forwards it, and
+// adding the production policy on top would leave the document with two
+// policies whose intersection strips those allowances and breaks the renderer.
+func RendererMiddleware() func(http.Handler) http.Handler {
+	if devServerURL() != "" {
+		return nil
+	}
+	return ContentSecurityPolicyMiddleware
+}
