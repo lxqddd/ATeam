@@ -180,6 +180,8 @@ tasks:
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
       - rm -rf "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/pi-runtime"
       - cp -R "{{.BIN_DIR}}/pi-runtime" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/pi-runtime"
+      - cp "../../LICENSE" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/LICENSE"
+      - cp "../../THIRD_PARTY_NOTICES.md" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
 
   codesign:adhoc:
