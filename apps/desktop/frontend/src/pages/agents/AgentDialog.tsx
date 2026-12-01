@@ -1,5 +1,3 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
 import { Modal } from "../../components/ui/Modal";
 import { useI18n } from "../../lib/useI18n";
 import type {
@@ -8,16 +6,8 @@ import type {
   Provider,
 } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 import type { AgentInput } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
-
-const THINKING_LEVELS = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-];
+import { useAgentDialog } from "./useAgentDialog";
+import { AgentModelSection } from "./AgentModelSection";
 
 const TOOL_LEVELS: { value: string; key: string }[] = [
   { value: "none", key: "agents.dialog.tools.none" },
@@ -45,72 +35,42 @@ export function AgentDialog({
   onClearAvatar?: () => Promise<Agent | null>;
 }) {
   const { t } = useI18n();
-  const editing = Boolean(agent);
-  const initialProvider = agent
-    ? providers.find((provider) =>
-        (modelsByProvider[provider.id] ?? []).some(
-          (model) => model.id === agent.modelId,
-        ),
-      )?.id ?? ""
-    : "";
-  const [name, setName] = useState(agent?.name ?? "");
-  const [role, setRole] = useState(agent?.role ?? "");
-  const [description, setDescription] = useState(agent?.description ?? "");
-  const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? "");
-  const [providerID, setProviderID] = useState(initialProvider);
-  const [modelID, setModelID] = useState(agent?.modelId ?? "");
-  const [thinking, setThinking] = useState(agent?.thinkingLevel ?? "off");
-  const [tools, setTools] = useState(agent?.toolsLevel ?? "none");
-  const [enabled, setEnabled] = useState(agent?.enabled ?? true);
-  const [avatarPath, setAvatarPath] = useState(agent?.avatarPath ?? "");
-  const [error, setError] = useState("");
-
-  const selectedModels = (modelsByProvider[providerID] ?? []).filter(
-    (model) => model.enabled,
-  );
-  const initial = name.trim().slice(0, 1).toUpperCase();
-
-  async function submit() {
-    setError("");
-    try {
-      await onSave({
-        name: name.trim(),
-        avatarPath,
-        role: role.trim(),
-        description: description.trim(),
-        systemPrompt,
-        modelId: modelID,
-        thinkingLevel: thinking,
-        toolsLevel: tools,
-        enabled,
-      });
-      onClose();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  }
-
-  async function pickAvatar() {
-    if (!onPickAvatar) return;
-    setError("");
-    try {
-      const updated = await onPickAvatar();
-      if (updated) setAvatarPath(updated.avatarPath);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  }
-
-  async function clearAvatar() {
-    if (!onClearAvatar) return;
-    setError("");
-    try {
-      const updated = await onClearAvatar();
-      if (updated) setAvatarPath(updated.avatarPath);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  }
+  const {
+    name,
+    setName,
+    role,
+    setRole,
+    description,
+    setDescription,
+    systemPrompt,
+    setSystemPrompt,
+    providerID,
+    setProviderID,
+    modelID,
+    setModelID,
+    thinking,
+    setThinking,
+    tools,
+    setTools,
+    enabled,
+    setEnabled,
+    avatarPath,
+    error,
+    editing,
+    initial,
+    selectedModels,
+    submit,
+    pickAvatar,
+    clearAvatar,
+  } = useAgentDialog({
+    agent,
+    providers,
+    modelsByProvider,
+    onSave,
+    onClose,
+    onPickAvatar,
+    onClearAvatar,
+  });
 
   return (
     <Modal title={editing ? t("agents.dialog.editTitle", { name: agent?.name ?? "" }) : t("agents.dialog.newTitle")} onClose={onClose}>
@@ -200,79 +160,16 @@ export function AgentDialog({
           />
         </section>
 
-        <section>
-          <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.model")}</h3>
-          {providers.length === 0 ? (
-            <p className="mt-2 text-[12px] text-ink-muted">
-              {t("agents.dialog.noProviders")}{" "}
-              <Link to="/models" className="text-accent-strong underline">
-                {t("agents.dialog.noProvidersLink")}
-              </Link>{" "}
-              {t("agents.dialog.noProvidersAfter")}
-            </p>
-          ) : (
-            <div className="mt-2 grid gap-3 sm:grid-cols-3">
-              <label className="block text-[12px] text-ink-muted">
-                {t("agents.dialog.provider")}
-                <select
-                  className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
-                  value={providerID}
-                  onChange={(event) => {
-                    setProviderID(event.target.value);
-                    setModelID("");
-                  }}
-                >
-                  <option value="">{t("agents.dialog.selectProvider")}</option>
-                  {providers.map((provider) => (
-                    <option
-                      key={provider.id}
-                      value={provider.id}
-                      disabled={!provider.enabled}
-                    >
-                      {provider.name}
-                      {provider.enabled ? "" : ` (${t("common.disabled")})`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-[12px] text-ink-muted">
-                {t("agents.dialog.modelLabel")}
-                <select
-                  className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
-                  value={modelID}
-                  disabled={!providerID || selectedModels.length === 0}
-                  onChange={(event) => setModelID(event.target.value)}
-                >
-                  <option value="">{t("agents.dialog.selectModel")}</option>
-                  {selectedModels.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.displayName || model.modelKey}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-[12px] text-ink-muted">
-                {t("agents.dialog.thinking")}
-                <select
-                  className="mt-1 w-full rounded-md border border-line bg-canvas px-2 py-1.5 text-[13px] text-ink"
-                  value={thinking}
-                  onChange={(event) => setThinking(event.target.value)}
-                >
-                  {THINKING_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {level}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
-          {providerID && selectedModels.length === 0 && (
-            <p className="mt-2 text-[12px] text-[var(--cd-color-warning)]">
-              {t("agents.dialog.noEnabledModels")}
-            </p>
-          )}
-        </section>
+        <AgentModelSection
+          providers={providers}
+          providerID={providerID}
+          setProviderID={setProviderID}
+          modelID={modelID}
+          setModelID={setModelID}
+          selectedModels={selectedModels}
+          thinking={thinking}
+          setThinking={setThinking}
+        />
 
         <section>
           <h3 className="text-[12px] font-medium text-ink-muted">{t("agents.dialog.tools")}</h3>
