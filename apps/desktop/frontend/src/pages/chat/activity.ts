@@ -117,3 +117,26 @@ export function formatDuration(ms: number): string {
 export function hasRunningCall(pairs: ToolCallPair[]): boolean {
   return pairs.some((pair) => !pair.result);
 }
+
+/** Status line for a run: the latest running tool, else thinking/waiting/text. */
+export function currentStepText(
+  t: (key: string, params?: Record<string, string | number>) => string,
+  steps: ActivityStep[],
+  hasText: boolean,
+): string {
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    const step = steps[index];
+    if (step.kind === "call" && !step.pair.result) {
+      return t("transcript.current.tool", {
+        name: step.pair.call?.name ?? "",
+      });
+    }
+  }
+  if (!hasText) {
+    const hasThinking = steps.some((step) => step.kind === "thinking");
+    return hasThinking
+      ? t("transcript.current.thinking")
+      : t("transcript.waiting");
+  }
+  return t("transcript.current.text");
+}
