@@ -25,6 +25,15 @@ const (
 	routeAgentKey = "__route__"
 )
 
+var (
+	// abortTimeout bounds how long a stopping reply waits for pi to answer the
+	// abort command.
+	abortTimeout = 3 * time.Second
+	// settleTimeout bounds how long pi may take to settle after an abort before
+	// its process is terminated.
+	settleTimeout = 3 * time.Second
+)
+
 const leadSystemPrompt = "你是 ATeam 的主 Agent。你负责在团队会话中决定由哪位成员回答；没有合适成员时自己回答。不要冒充其他成员，也不要输出路由信息。你没有工具，不能执行命令、读取文件或访问网络。禁止输出任何工具调用、XML/DSML 标记（例如 <｜DSML｜> 或 <|DSML|>）或伪代码；直接用自然语言回答。如果用户要求查看或修改项目，但没有可用工具，请说明需要创建具备相应工具的团队成员，不要尝试调用工具。"
 
 type PiRuntime struct {
@@ -93,11 +102,11 @@ func (r *PiRuntime) Runner(
 
 func releasePooled(ctx context.Context, client *pihost.Client, release func()) {
 	if ctx.Err() != nil {
-		abortCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		abortCtx, cancel := context.WithTimeout(context.Background(), abortTimeout)
 		_ = client.Abort(abortCtx)
 		cancel()
 
-		settleCtx, settleCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		settleCtx, settleCancel := context.WithTimeout(context.Background(), settleTimeout)
 		if err := client.WaitSettled(settleCtx); err != nil {
 			_ = client.Close()
 		}

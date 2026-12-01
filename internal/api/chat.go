@@ -563,7 +563,9 @@ func (s *ChatService) runReply(
 		s.emitFn("conversation:message-updated", toAPIMessage(reply))
 		return
 	}
-	defer closeFn()
+	var closeOnce sync.Once
+	closeRunner := func() { closeOnce.Do(closeFn) }
+	defer closeRunner()
 
 	var content strings.Builder
 	var thinking strings.Builder
@@ -629,6 +631,15 @@ func (s *ChatService) runReply(
 	})
 	batcher.Close()
 
+	// A stopped or timed-out reply aborts pi immediately so the process can
+	// persist the partial turn before the message is finalized. The client is
+	// released before stats are read because a released process may already
+	// serve the next message.
+	interrupted := ctx.Err() != nil
+	if interrupted {
+		closeRunner()
+	}
+
 	status := "done"
 	errText := ""
 	if runErr != nil {
@@ -661,7 +672,7 @@ func (s *ChatService) runReply(
 			round.conversationID, agentID, reply.ID, toolCalls, toolResults,
 		))
 	}
-	if s.sessionStats != nil {
+	if s.sessionStats != nil && !interrupted {
 		statsCtx, statsCancel := context.WithTimeout(
 			context.Background(), 10*time.Second,
 		)
