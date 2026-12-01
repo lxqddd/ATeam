@@ -23,6 +23,10 @@ const maxStderrBytes = 8 << 10
 
 const redactedMarker = "[redacted]"
 
+// closeGrace is how long Close waits for pi to exit after its stdin closes
+// before terminating the process tree.
+var closeGrace = 2 * time.Second
+
 type Client struct {
 	cmd       *exec.Cmd
 	stdin     io.WriteCloser
@@ -51,6 +55,7 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 	}
 	stderr := &stderrTail{}
 	cmd.Stderr = stderr
+	configureCommand(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -137,8 +142,8 @@ func (c *Client) Close() error {
 	_ = c.stdin.Close()
 	select {
 	case <-c.done:
-	case <-time.After(2 * time.Second):
-		_ = c.cmd.Process.Kill()
+	case <-time.After(closeGrace):
+		killProcessTree(c.cmd)
 		<-c.done
 	}
 	return c.err

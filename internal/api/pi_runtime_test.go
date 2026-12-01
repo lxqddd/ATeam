@@ -208,6 +208,48 @@ func TestPiRuntimeRouteInjectsOnlyLeadProviderKey(t *testing.T) {
 	}
 }
 
+func TestPiRuntimeAbortKeepsProcessForNextMessage(t *testing.T) {
+	bin := buildFakePi(t)
+	t.Setenv("ATEAM_PI_BIN", bin)
+	env := newPiRuntimeTestEnv(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	_, release, err := env.runtime.Runner(ctx, env.conversationID, env.agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	release()
+
+	data, err := os.ReadFile(bin + ".abort.log")
+	if err != nil || !strings.Contains(string(data), "abort") {
+		t.Fatal("stop did not send an abort to pi")
+	}
+
+	runner, releaseAgain, err := env.runtime.Runner(
+		context.Background(), env.conversationID, env.agentID,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply strings.Builder
+	runErr := runner.Run(context.Background(), "hello", func(event agent.StreamEvent) {
+		if event.Kind == agent.KindTextDelta {
+			reply.WriteString(event.Delta)
+		}
+	})
+	releaseAgain()
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	if !strings.Contains(reply.String(), "Fake reply to: hello") {
+		t.Fatalf("unexpected reply after abort: %q", reply.String())
+	}
+	if starts := fakeStartCount(t, bin); starts != 1 {
+		t.Fatalf("process starts = %d, want 1 (abort must not kill pi)", starts)
+	}
+}
+
 func TestPiRuntimeReusesRouteProcess(t *testing.T) {
 	bin := buildFakePi(t)
 	t.Setenv("ATEAM_PI_BIN", bin)

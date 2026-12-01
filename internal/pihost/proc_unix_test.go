@@ -1,0 +1,69 @@
+//go:build !windows
+
+package pihost
+
+import (
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func TestCloseKillsProcessTreeWhenPiIgnoresEOF(t *testing.T) {
+	bin := buildFake(t)
+	if err := os.WriteFile(bin+".hang", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	saved := closeGrace
+	closeGrace = 100 * time.Millisecond
+	t.Cleanup(func() { closeGrace = saved })
+
+	client, err := Start(context.Background(), Spec{Bin: bin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	childPID := waitPIDFile(t, bin+".child.pid")
+	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
+
+	closed := make(chan error, 1)
+	go func() { closed <- client.Close() }()
+	select {
+	case <-closed:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return after the kill timeout")
+	}
+	if processAlive(childPID) {
+		t.Fatal("child process survived Close")
+	}
+}
+
+func waitPIDFile(t *testing.T, path string) int {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				return pid
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("child pid file %s was not written", path)
+	return 0
+}
+
+func processAlive(pid int) bool {
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); err != nil {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return true
+}

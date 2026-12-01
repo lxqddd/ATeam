@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
+	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,6 +21,10 @@ type command struct {
 func main() {
 	appendFile(os.Args[0]+".start.log", "start\n")
 	appendFile(os.Args[0]+".env.log", strings.Join(os.Environ(), "\n")+"\n")
+	hang := fileExists(os.Args[0] + ".hang")
+	if hang {
+		spawnChild(os.Args[0] + ".child.pid")
+	}
 	if len(os.Args) > 1 && os.Args[1] == "die" {
 		fmt.Fprintln(os.Stderr, "fakepi died on startup")
 		time.Sleep(50 * time.Millisecond)
@@ -50,6 +57,11 @@ func main() {
 			}
 			stream(enc, cmd.Message)
 		case "abort":
+			appendFile(os.Args[0]+".abort.log", "abort\n")
+			if hang {
+				// Simulate a pi process that ignores abort and keeps working.
+				continue
+			}
 			respond(enc, cmd, true, "")
 			emit(enc, map[string]any{"type": "agent_settled"})
 		case "get_state":
@@ -64,6 +76,22 @@ func main() {
 			respond(enc, cmd, false, "unsupported command")
 		}
 	}
+	if hang {
+		// Ignore stdin EOF so the kill path can be exercised.
+		select {}
+	}
+}
+
+func spawnChild(pidPath string) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	child := exec.Command("sleep", "120")
+	if err := child.Start(); err != nil {
+		return
+	}
+	_ = os.WriteFile(pidPath, []byte(strconv.Itoa(child.Process.Pid)), 0o600)
+	go func() { _ = child.Wait() }()
 }
 
 func appendFile(path, text string) {

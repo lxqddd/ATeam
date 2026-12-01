@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,23 @@ func (f *fakeAgentClient) ExitError() error                     { return nil }
 func (f *fakeAgentClient) Close() error                         { return nil }
 func (f *fakeAgentClient) Call(context.Context, string) (json.RawMessage, error) {
 	return nil, nil
+}
+
+// blockingStatsClient answers no events and never answers Call, imitating a pi
+// process that is still busy streaming when session stats are requested.
+type blockingStatsClient struct {
+	events chan json.RawMessage
+}
+
+func (c *blockingStatsClient) Prompt(context.Context, string) error { return nil }
+func (c *blockingStatsClient) Events() <-chan json.RawMessage       { return c.events }
+func (c *blockingStatsClient) ExitError() error                     { return nil }
+func (c *blockingStatsClient) Close() error                         { return nil }
+func (c *blockingStatsClient) Call(
+	ctx context.Context, _ string,
+) (json.RawMessage, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
 }
 
 func newTestChatService(
@@ -255,6 +273,52 @@ func TestStopMessageMarksStopped(t *testing.T) {
 	}
 	if messages[len(messages)-1].Status != "stopped" {
 		t.Fatalf("unexpected status: %#v", messages[len(messages)-1])
+	}
+}
+
+func TestStopMessageReleasesRunnerBeforeStats(t *testing.T) {
+	events := make(chan json.RawMessage)
+	released := make(chan struct{})
+	var releaseOnce sync.Once
+	var statsCalls atomic.Int32
+	env := newChatTestEnv(t, nil, nil,
+		func(context.Context, string, string) (*agent.Runner, func(), error) {
+			return agent.NewRunner(&blockingStatsClient{events: events}), func() {
+				releaseOnce.Do(func() { close(released) })
+			}, nil
+		},
+	)
+	env.svc.sessionStats = func(
+		ctx context.Context, runner *agent.Runner,
+	) (*agent.SessionStats, error) {
+		statsCalls.Add(1)
+		return runner.Stats(ctx)
+	}
+	emitted := attachChatEvents(env.svc)
+
+	if _, err := env.svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	created := waitMessage(t, emitted.created)
+	if err := env.svc.StopMessage(created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case stopped := <-emitted.stopped:
+		if stopped.ID != created.ID {
+			t.Fatalf("stopped %q, want %q", stopped.ID, created.ID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("stopped status was blocked behind session stats")
+	}
+	select {
+	case <-released:
+	default:
+		t.Fatal("runner was released after the stopped message was emitted")
+	}
+	if calls := statsCalls.Load(); calls != 0 {
+		t.Fatalf("session stats ran %d times for a stopped reply", calls)
 	}
 }
 
