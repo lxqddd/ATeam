@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lxqddd/ATeam/internal/agent"
+	"github.com/lxqddd/ATeam/internal/router"
 	"github.com/lxqddd/ATeam/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -471,7 +472,7 @@ func (s *ChatService) decideRoute(
 		}
 	}
 	previous, _ := s.messages.LastAgentID(conversationID)
-	prompt := BuildRouterPrompt(roster, history, names, text, previous)
+	prompt := router.BuildRouterPrompt(roster, history, names, text, previous)
 
 	ctx, cancel := context.WithTimeout(context.Background(), routeTimeout)
 	defer cancel()
@@ -484,7 +485,7 @@ func (s *ChatService) decideRoute(
 	for _, member := range roster {
 		valid[member.ID] = true
 	}
-	decision, err := ParseRouteDecision(reply, valid)
+	decision, err := router.ParseRouteDecision(reply, valid)
 	if err != nil {
 		return fallbackRoute("路由结果无效，由主 Agent 回答", err)
 	}

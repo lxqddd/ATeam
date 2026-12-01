@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/lxqddd/ATeam/internal/store"
 )
@@ -115,11 +114,4 @@ func toolSummaries(contentJSON string) []string {
 		summaries = append(summaries, summary)
 	}
 	return summaries
-}
-
-func truncateRunes(value string, limit int) string {
-	if utf8.RuneCountInString(value) <= limit {
-		return value
-	}
-	return string([]rune(value)[:limit]) + "…"
 }
