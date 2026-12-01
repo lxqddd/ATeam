@@ -83,6 +83,30 @@ func (r *ConversationRepo) List(includeArchived bool) ([]Conversation, error) {
 	return out, rows.Err()
 }
 
+func (r *ConversationRepo) ListByTeam(teamID string) ([]Conversation, error) {
+	rows, err := r.db.Query(
+		`SELECT id, team_id, title, workspace_path, archived, last_read_seq,
+		        created_at, updated_at
+		 FROM conversations WHERE team_id=?
+		 ORDER BY updated_at DESC`,
+		teamID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []Conversation{}
+	for rows.Next() {
+		conversation, err := scanConversation(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, conversation)
+	}
+	return out, rows.Err()
+}
+
 func (r *ConversationRepo) Rename(id, title string) error {
 	_, err := r.db.Exec(
 		`UPDATE conversations SET title=?, updated_at=? WHERE id=?`,

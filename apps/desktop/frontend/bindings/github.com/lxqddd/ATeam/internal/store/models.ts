@@ -32,6 +32,17 @@ export interface AgentUsage {
     "updatedAt": string;
 }
 
+export interface Conversation {
+    "id": string;
+    "teamId": string;
+    "title": string;
+    "workspacePath": string;
+    "archived": boolean;
+    "lastReadSeq": number;
+    "createdAt": string;
+    "updatedAt": string;
+}
+
 export interface Model {
     "id": string;
     "providerId": string;

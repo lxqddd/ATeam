@@ -33,7 +33,9 @@ func TestConversationServiceLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := NewTeamService(store.NewTeamRepo(db), agents).CreateTeam(TeamInput{
+	team, err := NewTeamService(
+		store.NewTeamRepo(db), agents, store.NewConversationRepo(db),
+	).CreateTeam(TeamInput{
 		Name: "Team", MemberIDs: []string{agent.ID},
 	})
 	if err != nil {
@@ -108,7 +110,9 @@ func TestConversationServiceValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	team, err := NewTeamService(store.NewTeamRepo(db), agents).CreateTeam(TeamInput{
+	team, err := NewTeamService(
+		store.NewTeamRepo(db), agents, store.NewConversationRepo(db),
+	).CreateTeam(TeamInput{
 		Name: "Team", MemberIDs: []string{agent.ID},
 	})
 	if err != nil {

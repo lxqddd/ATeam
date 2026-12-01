@@ -4,6 +4,7 @@
 export type {
     Agent,
     AgentUsage,
+    Conversation,
     Model,
     Provider,
     Team,

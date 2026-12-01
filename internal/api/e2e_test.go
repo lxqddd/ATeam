@@ -69,7 +69,7 @@ func TestEndToEndTeamConversation(t *testing.T) {
 	}
 
 	teams := store.NewTeamRepo(db)
-	teamService := NewTeamService(teams, agents)
+	teamService := NewTeamService(teams, agents, store.NewConversationRepo(db))
 	team, err := teamService.CreateTeam(TeamInput{
 		Name: "Team", MemberIDs: []string{createdAgent.ID},
 	})

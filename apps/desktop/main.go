@@ -107,7 +107,7 @@ func main() {
 	teamRepo := store.NewTeamRepo(db)
 	conversationRepo := store.NewConversationRepo(db)
 	agentService := api.NewAgentService(agentRepo, providerRepo, dirs.Avatars)
-	teamService := api.NewTeamService(teamRepo, agentRepo)
+	teamService := api.NewTeamService(teamRepo, agentRepo, conversationRepo)
 	conversationService := api.NewConversationService(conversationRepo, teamRepo)
 
 	settings := api.NewSettingsService(settingsRepo, providerRepo, dirs.Root)
