@@ -35,6 +35,8 @@ type Client struct {
 	mu        sync.Mutex
 	writeMu   sync.Mutex
 	done      chan struct{}
+	closing   chan struct{}
+	closeOnce sync.Once
 	stderr    *stderrTail
 	secrets   []string
 	err       error
@@ -66,6 +68,7 @@ func Start(ctx context.Context, spec Spec) (*Client, error) {
 		events:    make(chan wireEvent, 256),
 		responses: map[string]chan Response{},
 		done:      make(chan struct{}),
+		closing:   make(chan struct{}),
 		stderr:    stderr,
 		secrets:   sensitiveEnvValues(spec.Env),
 	}
@@ -139,14 +142,24 @@ func (c *Client) Call(ctx context.Context, command Command) (json.RawMessage, er
 }
 
 func (c *Client) Close() error {
+	// Closing first releases a dispatcher that is blocked handing events to a
+	// consumer which has stopped reading; otherwise the read loop never reaches
+	// EOF and done never closes.
+	c.closeOnce.Do(func() { close(c.closing) })
 	_ = c.stdin.Close()
 	select {
 	case <-c.done:
 	case <-time.After(closeGrace):
 		killProcessTree(c.cmd)
-		<-c.done
+		select {
+		case <-c.done:
+		case <-time.After(closeGrace):
+		}
 	}
-	return c.err
+	c.mu.Lock()
+	err := c.err
+	c.mu.Unlock()
+	return err
 }
 
 func (c *Client) request(ctx context.Context, command Command) (Response, error) {
@@ -232,7 +245,10 @@ func (c *Client) dispatch(line []byte) {
 		}
 		return
 	}
-	c.events <- wireEvent(append([]byte(nil), line...))
+	select {
+	case c.events <- wireEvent(append([]byte(nil), line...)):
+	case <-c.closing:
+	}
 }
 
 func (c *Client) setErr(err error) {
