@@ -41,6 +41,20 @@ ATEAM_CHECK_PI=1 bin/ateam
 `pi:smoke` starts the bundled runtime in RPC mode, calls `get_state`, and fails
 unless pi returns a successful response.
 
+## Licenses
+
+The packaged bundle ships the application license and third-party notices:
+
+- `wails3 package` copies the repository-root `LICENSE` (Apache-2.0) and
+  `THIRD_PARTY_NOTICES.md` (pi and nomi acknowledgements) into
+  `ATeam.app/Contents/Resources/`.
+- Verify a packaged bundle with:
+
+```bash
+ls "bin/ateam.app/Contents/Resources/LICENSE" \
+   "bin/ateam.app/Contents/Resources/THIRD_PARTY_NOTICES.md"
+```
+
 ## Signing
 
 Packaging uses an ad-hoc signature only. Developer ID signing and notarization
