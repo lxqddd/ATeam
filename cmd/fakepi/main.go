@@ -36,6 +36,15 @@ func main() {
 		time.Sleep(100 * time.Millisecond)
 		os.Exit(7)
 	}
+	if len(os.Args) > 1 && os.Args[1] == "crash-env" {
+		key := ""
+		if len(os.Args) > 2 {
+			key = os.Args[2]
+		}
+		fmt.Fprintf(os.Stderr, "startup failed: %s=%s\n", key, os.Getenv(key))
+		time.Sleep(100 * time.Millisecond)
+		os.Exit(7)
+	}
 	crash := len(os.Args) > 1 && os.Args[1] == "crash"
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 64*1024), 16<<20)

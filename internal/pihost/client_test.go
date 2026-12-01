@@ -92,6 +92,37 @@ func TestExitErrorRedactsSecrets(t *testing.T) {
 	}
 }
 
+// TestExitErrorRedactsInheritedProxyCredentials covers values the child env
+// forwards from the host rather than from Spec.Env: proxy URLs commonly carry
+// credentials in their userinfo, and pi stderr reaches the frontend, so those
+// credentials must be redacted too.
+func TestExitErrorRedactsInheritedProxyCredentials(t *testing.T) {
+	const password = "s3cret-proxy-pass"
+	t.Setenv("HTTPS_PROXY", "http://proxyuser:"+password+"@proxy.example:8080")
+	client, err := Start(context.Background(), Spec{
+		Bin:  buildFake(t),
+		Args: []string{"crash-env", "HTTPS_PROXY"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { client.Close() })
+
+	for range client.Events() {
+	}
+
+	exitErr := client.ExitError()
+	if exitErr == nil {
+		t.Fatal("expected exit error")
+	}
+	if strings.Contains(exitErr.Error(), password) {
+		t.Fatalf("proxy password leaked: %v", exitErr)
+	}
+	if !strings.Contains(exitErr.Error(), "proxy.example:8080") {
+		t.Fatalf("proxy context lost: %v", exitErr)
+	}
+}
+
 func TestWaitSettledDrainsUntilAgentSettled(t *testing.T) {
 	client := startFake(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
