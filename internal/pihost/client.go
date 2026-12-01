@@ -41,6 +41,11 @@ type Client struct {
 	stderr    *stderrTail
 	secrets   []string
 	err       error
+
+	// killEscalated records that Close terminated the process tree itself
+	// after closeGrace, and preKillErr is the error observed before it did.
+	killEscalated bool
+	preKillErr    error
 }
 
 func Start(ctx context.Context, spec Spec) (*Client, error) {
@@ -143,6 +148,11 @@ func (c *Client) Call(ctx context.Context, command Command) (json.RawMessage, er
 	return response.Data, nil
 }
 
+// Close shuts the client down: it closes stdin, waits closeGrace for pi to
+// exit, and terminates the process tree if it doesn't. A kill Close performs
+// itself is expected, so the resulting SIGKILL is not reported as an error; an
+// error the process produced before the kill still is. Callers that need the
+// exit reason use ExitError.
 func (c *Client) Close() error {
 	// Closing first releases a dispatcher that is blocked handing events to a
 	// consumer which has stopped reading; otherwise the read loop never reaches
@@ -152,6 +162,10 @@ func (c *Client) Close() error {
 	select {
 	case <-c.done:
 	case <-time.After(closeGrace):
+		c.mu.Lock()
+		c.killEscalated = true
+		c.preKillErr = c.err
+		c.mu.Unlock()
 		killProcessTree(c.cmd)
 		select {
 		case <-c.done:
@@ -159,9 +173,11 @@ func (c *Client) Close() error {
 		}
 	}
 	c.mu.Lock()
-	err := c.err
-	c.mu.Unlock()
-	return err
+	defer c.mu.Unlock()
+	if c.killEscalated {
+		return c.preKillErr
+	}
+	return c.err
 }
 
 func (c *Client) request(ctx context.Context, command Command) (Response, error) {

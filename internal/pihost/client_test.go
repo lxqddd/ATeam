@@ -33,6 +33,21 @@ func startFake(t *testing.T, args ...string) *Client {
 	return client
 }
 
+// waitFile waits for path to exist with content. Under CPU load the child may
+// take longer than the close grace period to be scheduled and write its log,
+// so tests that only start and close a client must wait for it to run first.
+func waitFile(t *testing.T, path string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if info, err := os.Stat(path); err == nil && info.Size() > 0 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("file %s was not written", path)
+}
+
 func TestStartDoesNotInheritParentEnv(t *testing.T) {
 	t.Setenv("ATEAM_PARENT_ONLY", "parent-only-value")
 	bin := buildFake(t)
@@ -43,6 +58,7 @@ func TestStartDoesNotInheritParentEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	waitFile(t, bin+".env.log")
 	if err := client.Close(); err != nil {
 		t.Fatal(err)
 	}
