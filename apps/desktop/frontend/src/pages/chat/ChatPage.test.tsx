@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,12 +48,16 @@ vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/agentservice", (
 }));
 
 const eventCallbacks = vi.hoisted(() => ({
+  created: null as ((message: Record<string, unknown>) => void) | null,
   routing: null as ((event: Record<string, unknown>) => void) | null,
   confirmation: null as ((event: Record<string, unknown>) => void) | null,
 }));
 
 vi.mock("../../lib/events", () => ({
-  onMessageCreated: () => () => {},
+  onMessageCreated: (cb: (message: Record<string, unknown>) => void) => {
+    eventCallbacks.created = cb;
+    return () => {};
+  },
   onMessageDelta: () => () => {},
   onMessageUpdated: () => () => {},
   onMessageDeleted: () => () => {},
@@ -133,9 +137,73 @@ function renderPage(conversationID = "c1") {
   );
 }
 
+function longConversation(count: number) {
+  return Array.from({ length: count }, (_, i) => ({
+    id: `u${i + 1}`,
+    conversationId: "c1",
+    role: "user" as const,
+    content: `消息 ${i + 1}`,
+    status: "done",
+    seq: i + 1,
+    createdAt: "",
+  }));
+}
+
+// jsdom has no layout and no Element.prototype.scrollTo, so the virtualizer's
+// scroll commands are invisible unless the geometry and the method are stubbed.
+// The end offset mirrors a real browser: scrollHeight minus the viewport.
+function mockScrollGeometry(scrollHeight: number) {
+  const clientHeight = vi
+    .spyOn(Element.prototype, "clientHeight", "get")
+    .mockReturnValue(600);
+  const clientWidth = vi
+    .spyOn(Element.prototype, "clientWidth", "get")
+    .mockReturnValue(800);
+  const scrollHeightSpy = vi
+    .spyOn(Element.prototype, "scrollHeight", "get")
+    .mockReturnValue(scrollHeight);
+  const scrollTo = vi.fn();
+  const prototype = Element.prototype as unknown as Record<string, unknown>;
+  const hadScrollTo = "scrollTo" in prototype;
+  const originalScrollTo = prototype.scrollTo;
+  Object.defineProperty(prototype, "scrollTo", {
+    configurable: true,
+    writable: true,
+    value: scrollTo,
+  });
+  return {
+    scrollTo,
+    endOffset: scrollHeight - 600,
+    restore() {
+      clientHeight.mockRestore();
+      clientWidth.mockRestore();
+      scrollHeightSpy.mockRestore();
+      if (hadScrollTo) {
+        Object.defineProperty(prototype, "scrollTo", {
+          configurable: true,
+          writable: true,
+          value: originalScrollTo,
+        });
+      } else {
+        delete prototype.scrollTo;
+      }
+    },
+  };
+}
+
+function maxScrollTop(scrollTo: ReturnType<typeof vi.fn>): number {
+  let max = 0;
+  for (const [options] of scrollTo.mock.calls) {
+    const top = Number((options as ScrollToOptions | undefined)?.top ?? 0);
+    if (top > max) max = top;
+  }
+  return max;
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   resetTranscriptViewsForTest();
+  eventCallbacks.created = null;
   eventCallbacks.routing = null;
   eventCallbacks.confirmation = null;
   mocks.defaultConversationID.mockResolvedValue("c1");
@@ -619,6 +687,50 @@ describe("ChatPage", () => {
     } finally {
       heightSpy.mockRestore();
       widthSpy.mockRestore();
+    }
+  });
+
+  it("scrolls a virtualized conversation to the end", async () => {
+    const geometry = mockScrollGeometry(301 * 120 + 32);
+    mocks.getMessages.mockResolvedValue(longConversation(301));
+    renderPage();
+
+    try {
+      await screen.findByTestId("message-list");
+      await waitFor(() => expect(geometry.scrollTo).toHaveBeenCalled());
+      expect(maxScrollTop(geometry.scrollTo)).toBe(geometry.endOffset);
+    } finally {
+      geometry.restore();
+    }
+  });
+
+  it("keeps a virtualized conversation pinned to the end when a message arrives", async () => {
+    const geometry = mockScrollGeometry(301 * 120 + 32);
+    mocks.getMessages.mockResolvedValue(longConversation(301));
+    renderPage();
+
+    try {
+      const list = await screen.findByTestId("message-list");
+      await waitFor(() => expect(geometry.scrollTo).toHaveBeenCalled());
+
+      geometry.scrollTo.mockClear();
+      act(() => {
+        eventCallbacks.created?.({
+          id: "u302",
+          conversationId: "c1",
+          role: "user",
+          content: "消息 302",
+          status: "done",
+          seq: 302,
+          createdAt: "",
+        });
+      });
+
+      await waitFor(() => expect(geometry.scrollTo).toHaveBeenCalled());
+      expect(list).toHaveAttribute("data-virtualized", "true");
+      expect(maxScrollTop(geometry.scrollTo)).toBe(geometry.endOffset);
+    } finally {
+      geometry.restore();
     }
   });
 
