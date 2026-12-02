@@ -29,6 +29,7 @@ func (s *ChatService) createAndLaunch(round *roundState, agentID, text string) {
 	if err != nil {
 		s.emitFn("conversation:error", map[string]string{
 			"conversationId": round.conversationID,
+			"code":           errorMessageCreateFailed,
 			"message":        err.Error(),
 		})
 		s.finishPending(round)
@@ -136,12 +137,14 @@ func (s *ChatService) runReply(
 				return
 			}
 			batcher.Add(Delta{
-				MessageID: reply.ID, Kind: "text", Delta: event.Delta,
+				ConversationID: round.conversationID,
+				MessageID:      reply.ID, Kind: "text", Delta: event.Delta,
 			})
 		case agent.KindThinkingDelta:
 			thinking.WriteString(event.Delta)
 			batcher.Add(Delta{
-				MessageID: reply.ID, Kind: "thinking", Delta: event.Delta,
+				ConversationID: round.conversationID,
+				MessageID:      reply.ID, Kind: "thinking", Delta: event.Delta,
 			})
 		case agent.KindUsage:
 			if event.Usage != nil {

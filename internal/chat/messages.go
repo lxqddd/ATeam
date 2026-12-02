@@ -233,7 +233,8 @@ func (s *ChatService) DeleteMessage(messageID string) error {
 	}
 	s.mu.Unlock()
 	s.emitFn("conversation:message-deleted", map[string]string{
-		"messageId": messageID,
+		"messageId":      messageID,
+		"conversationId": message.ConversationID,
 	})
 	s.emitUnread(message.ConversationID)
 	return nil

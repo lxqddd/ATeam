@@ -12,6 +12,10 @@ const (
 	errorQueuedInterrupted          = "queued_interrupted"
 	errorToolConfirmationIncomplete = "tool_confirmation_incomplete"
 
+	// Event error codes (conversation:error payloads).
+	errorMessageCreateFailed = "message_create_failed"
+	errorResponderFailed     = "responder_failed"
+
 	// Route reason codes.
 	reasonUserSpecified      = "user_specified"
 	reasonDefaultResponder   = "default_responder"
