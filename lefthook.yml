@@ -1,0 +1,33 @@
+# Optional, opt-in pre-commit hook. Nothing installs it automatically;
+# enable it explicitly per checkout with:
+#
+#   pnpm exec lefthook install
+#
+# and remove it with:
+#
+#   pnpm exec lefthook uninstall
+#
+# Full gates are intentionally NOT part of the hook: typecheck (~4.5s),
+# whole-repo eslint (~6s), golangci-lint (~3.9s) and the test suites (~9s+)
+# would add tens of seconds to every commit. Run them explicitly, and in CI
+# once it is enabled:
+#
+#   pnpm lint        # eslint .
+#   pnpm lint:go     # golangci-lint run
+#   pnpm typecheck
+#   pnpm test        # Go + frontend
+pre-commit:
+  parallel: true
+  commands:
+    eslint:
+      glob: "*.{ts,tsx,js,mjs}"
+      run: pnpm exec eslint {staged_files}
+    gofmt:
+      glob: "*.go"
+      run: |
+        unformatted=$(gofmt -l {staged_files})
+        if [ -n "$unformatted" ]; then
+          echo "gofmt required for:"
+          echo "$unformatted"
+          exit 1
+        fi

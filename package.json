@@ -9,6 +9,9 @@
     "build:frontend": "pnpm --filter @ateam/desktop-frontend build",
     "lint": "eslint .",
     "lint:go": "golangci-lint run",
+    "test": "pnpm test:go && pnpm test:frontend",
+    "test:go": "go test ./internal/... ./cmd/... ./apps/desktop -count=1",
+    "test:frontend": "pnpm --filter @ateam/desktop-frontend test",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
@@ -18,6 +21,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.14.0",
+    "lefthook": "^2.2.2",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.73.0"
   }
