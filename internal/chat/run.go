@@ -35,6 +35,7 @@ func (s *ChatService) createAndLaunch(round *roundState, agentID, text string) {
 		return
 	}
 	s.emitFn("conversation:message-created", toAPIMessage(reply))
+	s.emitUnread(round.conversationID)
 	s.launchReply(round, reply, agentID, text)
 }
 

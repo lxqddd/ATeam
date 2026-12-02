@@ -1,17 +1,27 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConversationsPanel } from "./ConversationsPanel";
 import { useUiStore } from "../../stores/ui";
 
-const mocks = vi.hoisted(() => ({
-  listConversations: vi.fn(),
-  setArchived: vi.fn(),
-  deleteConversation: vi.fn(),
-  renameConversation: vi.fn(),
-  listTeams: vi.fn(),
-}));
+type UnreadPayload = { conversationId: string; count: number };
+type UnreadHandler = (payload: UnreadPayload) => void;
+
+const mocks = vi.hoisted(() => {
+  const unreadHandlers: UnreadHandler[] = [];
+  return {
+    listConversations: vi.fn(),
+    setArchived: vi.fn(),
+    deleteConversation: vi.fn(),
+    renameConversation: vi.fn(),
+    listTeams: vi.fn(),
+    unreadHandlers,
+    emitUnread: (payload: UnreadPayload) => {
+      for (const handler of unreadHandlers) handler(payload);
+    },
+  };
+});
 
 vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/conversationservice", () => ({
   ListConversations: mocks.listConversations,
@@ -26,6 +36,10 @@ vi.mock("../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice", ()
 
 vi.mock("../../lib/events", () => ({
   onMessageCreated: () => () => {},
+  onUnread: (callback: UnreadHandler) => {
+    mocks.unreadHandlers.push(callback);
+    return () => {};
+  },
 }));
 
 function conversation(id: string, title: string, unread: number, archived = false) {
@@ -54,6 +68,7 @@ function renderPanel() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.unreadHandlers.length = 0;
   useUiStore.setState({ setupDialog: null, sidebarVersion: 0, lastRename: null });
   mocks.renameConversation.mockResolvedValue(undefined);
   mocks.listConversations.mockResolvedValue([
@@ -87,6 +102,19 @@ describe("ConversationsPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "管理团队" }));
     expect(useUiStore.getState().setupDialog).toBe("teams");
+  });
+
+  it("applies conversation:unread events to the sidebar badges", async () => {
+    renderPanel();
+    await screen.findByText("登录流程设计");
+
+    act(() => mocks.emitUnread({ conversationId: "c2", count: 5 }));
+    expect(screen.getByText("5")).toBeInTheDocument();
+
+    // Events for the conversation currently open stay hidden; opening it has
+    // already marked it read.
+    act(() => mocks.emitUnread({ conversationId: "c1", count: 9 }));
+    expect(screen.queryByText("9")).toBeNull();
   });
 
   it("archives a conversation", async () => {

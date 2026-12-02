@@ -145,3 +145,14 @@ export function onAgentStatus(
     cb(event.data as AgentStatusPayload);
   });
 }
+
+export type UnreadPayload = {
+  conversationId: string;
+  count: number;
+};
+
+export function onUnread(cb: (event: UnreadPayload) => void): Unsubscribe {
+  return Events.On("conversation:unread", (event) => {
+    cb(event.data as UnreadPayload);
+  });
+}

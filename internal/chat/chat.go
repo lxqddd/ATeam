@@ -133,6 +133,21 @@ func emitEvent(name string, data any) {
 	}
 }
 
+// emitUnread reports the conversation's current unread count so the sidebar
+// badge can update without refetching the whole list.
+func (s *ChatService) emitUnread(conversationID string) {
+	if s.conversations == nil {
+		return
+	}
+	count, err := s.conversations.UnreadCount(conversationID)
+	if err != nil {
+		return
+	}
+	s.emitFn("conversation:unread", UnreadEvent{
+		ConversationID: conversationID, Count: count,
+	})
+}
+
 // logStoreError records a failed write that the round could not recover from,
 // so UI state drifting from the database is diagnosable. The application
 // logger redacts secrets before records reach the log file.

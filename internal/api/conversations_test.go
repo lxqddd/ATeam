@@ -132,3 +132,43 @@ func TestConversationServiceValidation(t *testing.T) {
 		t.Fatal("expected system conversation error")
 	}
 }
+
+func TestMarkConversationReadEmitsUnread(t *testing.T) {
+	svc, _, agents, messages, db := newTestConversationService(t)
+	agent, err := agents.Create(store.Agent{Name: "A", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := NewTeamService(
+		store.NewTeamRepo(db), agents, store.NewConversationRepo(db),
+	).CreateTeam(TeamInput{Name: "Team", MemberIDs: []string{agent.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conversation, err := svc.CreateConversation(team.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := messages.Create(conversation.ID, "agent", "__lead__", "hi", "done"); err != nil {
+		t.Fatal(err)
+	}
+
+	var emitted []conversationUnreadEvent
+	svc.emitFn = func(name string, data any) {
+		if name != "conversation:unread" {
+			return
+		}
+		if event, ok := data.(conversationUnreadEvent); ok {
+			emitted = append(emitted, event)
+		}
+	}
+	if err := svc.MarkConversationRead(conversation.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(emitted) != 1 {
+		t.Fatalf("emitted %d unread events, want 1", len(emitted))
+	}
+	if emitted[0].ConversationID != conversation.ID || emitted[0].Count != 0 {
+		t.Fatalf("unexpected unread event: %#v", emitted[0])
+	}
+}
