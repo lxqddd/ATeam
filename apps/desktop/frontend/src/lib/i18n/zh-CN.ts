@@ -49,6 +49,10 @@ export const zhCN: Dictionary = {
   "common.unknownError": "未知错误",
   "common.copiedAgent": "已复制 Agent",
 
+  "errorBoundary.title": "页面出现异常",
+  "errorBoundary.body": "渲染时发生错误：{{message}}",
+  "errorBoundary.reload": "重新加载",
+
   "theme.system": "跟随系统",
   "theme.light": "浅色",
   "theme.dark": "深色",
