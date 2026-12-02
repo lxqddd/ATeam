@@ -39,7 +39,7 @@ func (r *MessageRepo) Create(
 	if err != nil {
 		return Message{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var seq int64
 	if err := tx.QueryRow(

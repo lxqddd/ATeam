@@ -29,10 +29,15 @@ func TestCloseKillsProcessTreeWhenPiIgnoresEOF(t *testing.T) {
 	childPID := waitPIDFile(t, bin+".child.pid")
 	t.Cleanup(func() { _ = syscall.Kill(childPID, syscall.SIGKILL) })
 
-	closed := make(chan error, 1)
-	go func() { closed <- client.Close() }()
+	done := make(chan struct{})
+	go func() {
+		// The test only cares that Close returns; it may report the kill it
+		// issued itself, which is covered by TestCloseDoesNotReportItsOwnKill.
+		_ = client.Close()
+		close(done)
+	}()
 	select {
-	case <-closed:
+	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("Close did not return after the kill timeout")
 	}

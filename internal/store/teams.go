@@ -41,7 +41,7 @@ func (r *TeamRepo) Create(team Team) (Team, error) {
 	if err != nil {
 		return Team{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.Exec(
 		`INSERT INTO teams (id, name, created_at, updated_at) VALUES (?, ?, ?, ?)`,
@@ -63,7 +63,7 @@ func (r *TeamRepo) Update(team Team) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	team.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	if _, err := tx.Exec(
@@ -86,7 +86,7 @@ func (r *TeamRepo) Delete(id string, deleteConversations bool) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 
 	var count int
 	if err := tx.QueryRow(

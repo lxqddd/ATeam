@@ -8,6 +8,7 @@
     "build": "pnpm --dir apps/desktop exec wails3 build",
     "build:frontend": "pnpm --filter @ateam/desktop-frontend build",
     "lint": "eslint .",
+    "lint:go": "golangci-lint run",
     "typecheck": "pnpm -r --if-present typecheck"
   },
   "devDependencies": {
