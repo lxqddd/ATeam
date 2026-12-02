@@ -41,6 +41,11 @@ interface ChatEventsOptions {
 }
 
 /** Subscribes the session to its conversation's backend events. */
+
+// markReadWindowMs coalesces read reports and sidebar refreshes: a multi-agent
+// round creates and completes several replies in a burst, and each report used
+// to refetch the whole conversation list.
+const markReadWindowMs = 250;
 export function useChatEvents({
   conversationID,
   memberByID,
@@ -62,6 +67,20 @@ export function useChatEvents({
   useEffect(() => {
     if (!conversationID) return;
 
+    let markReadTimer: number | null = null;
+    const markReadNow = () => {
+      void ConversationService.MarkConversationRead(conversationID, 0)
+        .then(() => refreshSidebar())
+        .catch(() => {});
+    };
+    const requestMarkRead = () => {
+      if (!canMarkRead || markReadTimer !== null) return;
+      markReadTimer = window.setTimeout(() => {
+        markReadTimer = null;
+        markReadNow();
+      }, markReadWindowMs);
+    };
+
     function matches(message: MessagePayload): boolean {
       return !message.conversationId || message.conversationId === conversationID;
     }
@@ -73,10 +92,8 @@ export function useChatEvents({
       if (message.role === "agent" && message.status === "streaming") {
         setStreamingIDs((previous) => new Set(previous).add(message.id));
       }
-      if (message.role === "agent" && canMarkRead) {
-        void ConversationService.MarkConversationRead(conversationID, 0)
-          .then(() => refreshSidebar())
-          .catch(() => {});
+      if (message.role === "agent") {
+        requestMarkRead();
       }
     });
 
@@ -142,10 +159,8 @@ export function useChatEvents({
           return next;
         });
       }
-      if (message.role === "agent" && message.status !== "streaming" && canMarkRead) {
-        void ConversationService.MarkConversationRead(conversationID, 0)
-          .then(() => refreshSidebar())
-          .catch(() => {});
+      if (message.role === "agent" && message.status !== "streaming") {
+        requestMarkRead();
       }
     });
 
@@ -277,6 +292,13 @@ export function useChatEvents({
       offRouting();
       offConfirmation();
       offError();
+      // Flush a read report that has not fired yet, so switching
+      // conversations or unmounting never strands an unread badge.
+      if (markReadTimer !== null) {
+        window.clearTimeout(markReadTimer);
+        markReadTimer = null;
+        markReadNow();
+      }
     };
   }, [
     conversationID,

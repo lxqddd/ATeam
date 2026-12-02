@@ -132,7 +132,9 @@ describe("useChatEvents", () => {
 
     expect(result.current.messages).toHaveLength(1);
     expect(result.current.streamingIDs.has("m1")).toBe(true);
-    expect(mocks.markRead).toHaveBeenCalledWith("conv-1", 0);
+    await waitFor(() =>
+      expect(mocks.markRead).toHaveBeenCalledWith("conv-1", 0),
+    );
     await waitFor(() => expect(mocks.refreshSidebar).toHaveBeenCalled());
   });
 
@@ -174,9 +176,43 @@ describe("useChatEvents", () => {
     expect(result.current.streamingIDs.has("m1")).toBe(false);
     expect(result.current.runEnds.m1).toBeTypeOf("number");
     expect(result.current.liveThinking.m1).toBeUndefined();
-    await waitFor(() =>
-      expect(mocks.markRead).toHaveBeenCalledTimes(2),
-    );
+    // Creation and completion coalesce into a single read report.
+    await waitFor(() => expect(mocks.markRead).toHaveBeenCalledTimes(1));
+  });
+
+  it("coalesces read reports across a multi-agent burst", async () => {
+    renderHook(() => useHarness());
+    create("m1", "agent", "streaming");
+    create("m2", "agent", "streaming");
+    emit("updated", {
+      id: "m1",
+      conversationId: "conv-1",
+      role: "agent",
+      agentId: "a1",
+      content: "one",
+      status: "done",
+    });
+    emit("updated", {
+      id: "m2",
+      conversationId: "conv-1",
+      role: "agent",
+      agentId: "a1",
+      content: "two",
+      status: "done",
+    });
+
+    await waitFor(() => expect(mocks.markRead).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.refreshSidebar).toHaveBeenCalledTimes(1));
+  });
+
+  it("flushes a pending read report on unmount", async () => {
+    const { unmount } = renderHook(() => useHarness());
+    create("m1", "agent", "streaming");
+
+    unmount();
+
+    expect(mocks.markRead).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.refreshSidebar).toHaveBeenCalledTimes(1));
   });
 
   it("drops the previous run's state when a reply restarts", () => {
