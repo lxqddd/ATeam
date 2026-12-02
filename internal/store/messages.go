@@ -99,16 +99,28 @@ func (r *MessageRepo) Get(id string) (Message, error) {
 }
 
 func (r *MessageRepo) List(conversationID string) ([]Message, error) {
-	rows, err := r.db.Query(
-		`SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
+	return r.ListRange(conversationID, 0, 0)
+}
+
+// ListRange returns non-deleted messages ordered by seq, keeping only
+// seq > fromExclusive and, when toInclusive > 0, seq <= toInclusive.
+func (r *MessageRepo) ListRange(
+	conversationID string, fromExclusive, toInclusive int64,
+) ([]Message, error) {
+	query := `SELECT id, conversation_id, seq, role, COALESCE(agent_id,''),
 		        content_text, COALESCE(content_json,'[]'), status,
 		        COALESCE(route_json,''), COALESCE(usage_json,''), error,
 		        created_at, updated_at
 		 FROM messages
-		 WHERE conversation_id=? AND status <> 'deleted'
-		 ORDER BY seq ASC`,
-		conversationID,
-	)
+		 WHERE conversation_id=? AND status <> 'deleted' AND seq > ?`
+	args := []any{conversationID, fromExclusive}
+	if toInclusive > 0 {
+		query += ` AND seq <= ?`
+		args = append(args, toInclusive)
+	}
+	query += ` ORDER BY seq ASC`
+
+	rows, err := r.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}

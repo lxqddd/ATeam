@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -48,6 +49,74 @@ func TestMessageLifecycle(t *testing.T) {
 	}
 	if len(list) != 1 || list[0].ID != user.ID {
 		t.Fatalf("soft delete did not hide message: %#v", list)
+	}
+}
+
+func TestListRange(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := NewMessageRepo(db)
+	var deletedID string
+	for i := 1; i <= 5; i++ {
+		message, err := repo.Create(
+			"__default__", "user", "", fmt.Sprintf("m%d", i), "done",
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 4 {
+			deletedID = message.ID
+		}
+	}
+	if err := repo.SoftDelete(deletedID); err != nil {
+		t.Fatal(err)
+	}
+
+	seqs := func(messages []Message) []int64 {
+		got := make([]int64, len(messages))
+		for i, message := range messages {
+			got[i] = message.Seq
+		}
+		return got
+	}
+	for _, tc := range []struct {
+		name     string
+		from, to int64
+		want     []int64
+	}{
+		{"all when unbounded", 0, 0, []int64{1, 2, 3, 5}},
+		{"exclusive from and inclusive to", 2, 4, []int64{3}},
+		{"bounded above", 0, 2, []int64{1, 2}},
+		{"bounded below", 4, 0, []int64{5}},
+		{"past the end", 5, 0, []int64{}},
+		{"empty range", 3, 3, []int64{}},
+	} {
+		messages, err := repo.ListRange("__default__", tc.from, tc.to)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		got := seqs(messages)
+		if len(got) != len(tc.want) {
+			t.Fatalf("%s: seqs = %v, want %v", tc.name, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("%s: seqs = %v, want %v", tc.name, got, tc.want)
+			}
+		}
+	}
+
+	if messages, err := repo.ListRange("other", 0, 0); err != nil {
+		t.Fatal(err)
+	} else if len(messages) != 0 {
+		t.Fatalf("other conversation returned %#v", messages)
 	}
 }
 

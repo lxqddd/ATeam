@@ -268,16 +268,9 @@ func (s *ChatService) transcriptPrompt(
 	if err != nil {
 		cursor = 0
 	}
-	rows, err := s.messages.List(conversationID)
+	visible, err := s.messages.ListRange(conversationID, cursor, maxVisibleSeq)
 	if err != nil {
 		return fallbackText, 0
-	}
-	visible := make([]store.Message, 0, len(rows))
-	for _, row := range rows {
-		if maxVisibleSeq > 0 && row.Seq > maxVisibleSeq {
-			break
-		}
-		visible = append(visible, row)
 	}
 	members, err := s.members(conversationID)
 	if err != nil {
