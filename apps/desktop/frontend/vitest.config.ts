@@ -7,5 +7,23 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "text-summary"],
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "src/**/*.test.{ts,tsx}",
+        "src/test-setup.ts",
+        "src/vite-env.d.ts",
+      ],
+      // Baseline measured on 2026-12-02 with 26 test files / 99 tests.
+      // Thresholds sit at the baseline so coverage cannot regress silently.
+      thresholds: {
+        statements: 67.41,
+        branches: 60.56,
+        functions: 62.39,
+        lines: 69.58,
+      },
+    },
   },
 });
