@@ -5,6 +5,7 @@ import {
   formatCompactNumber,
   formatCost as formatCurrency,
 } from "../../lib/format";
+import { translateCode } from "../../lib/i18n";
 import type { TranscriptView } from "../../lib/transcriptView";
 import { useI18n } from "../../lib/useI18n";
 import { AgentAvatar } from "./AgentAvatar";
@@ -80,7 +81,13 @@ export function MessageRow({
       if (message.route.rerouted) {
         label = t("chat.route.rerouted", { label });
       }
-      if (message.route.reason) label = `${label} · ${message.route.reason}`;
+      if (message.route.reason) {
+        label = `${label} · ${translateCode(
+          locale,
+          "chat.routeReason",
+          message.route.reason,
+        )}`;
+      }
     }
     const reroutable =
       !routing &&
@@ -164,7 +171,9 @@ export function MessageRow({
                 />
               )}
             {message.error && (
-              <div className="text-[11px] text-danger">{message.error}</div>
+              <div className="text-[11px] text-danger">
+                {translateCode(locale, "chat.backendError", message.error)}
+              </div>
             )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-ink-subtle opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -231,7 +240,9 @@ export function MessageRow({
             </div>
           )}
           {message.status === "error" && message.error && (
-            <div className="mt-1 text-[11px] text-danger">{message.error}</div>
+            <div className="mt-1 text-[11px] text-danger">
+              {translateCode(locale, "chat.backendError", message.error)}
+            </div>
           )}
         </div>
         {routeBar(message)}

@@ -437,7 +437,7 @@ func TestRerouteCancelsOldTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	route := messages[0].Route
-	if route == nil || route.Reason != "换人回答" || !route.Rerouted ||
+	if route == nil || route.Reason != reasonRerouteRequested || !route.Rerouted ||
 		len(route.Targets) != 1 || route.Targets[0] != "b" {
 		t.Fatalf("unexpected route: %#v", route)
 	}

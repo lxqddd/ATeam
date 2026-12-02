@@ -36,4 +36,20 @@ export function translate(
   return interpolate(value, params);
 }
 
+// translateCode resolves a backend-provided code (a message error or route
+// reason) through the dictionary for the active locale. Unknown codes and
+// text persisted before codes existed are returned unchanged, so old rows
+// keep rendering their original text.
+export function translateCode(
+  locale: Locale,
+  prefix: string,
+  value: string,
+): string {
+  const key = `${prefix}.${value}`;
+  if (key in dictionaries["zh-CN"]) {
+    return translate(locale, key);
+  }
+  return value;
+}
+
 export { isLocale, type Locale, type TranslationParams };

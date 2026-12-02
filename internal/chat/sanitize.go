@@ -66,5 +66,5 @@ func (s *toolMarkupScanner) Scan(delta string) bool {
 }
 
 func blockedToolMarkupError() string {
-	return "模型返回了无效的工具调用标记，本次输出已拦截并重置会话上下文。请更换模型或重试。"
+	return errorToolMarkupBlocked
 }
