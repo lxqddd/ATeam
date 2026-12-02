@@ -258,6 +258,7 @@ func TestSendMessageStreamsAndCompletes(t *testing.T) {
 	want := []string{
 		"conversation:message-created",
 		"conversation:message-created",
+		"conversation:unread",
 		"conversation:agent-status",
 		"conversation:message-delta",
 		"conversation:message-updated",
@@ -629,5 +630,47 @@ func TestDeleteMessageHidesFromHistory(t *testing.T) {
 	}
 	if len(messages) != 1 {
 		t.Fatalf("got %d messages after delete, want 1", len(messages))
+	}
+}
+
+func TestSendMessageEmitsUnreadCount(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	var mu sync.Mutex
+	var unread []UnreadEvent
+	done := make(chan struct{})
+	svc.emitFn = func(name string, data any) {
+		switch event := data.(type) {
+		case UnreadEvent:
+			mu.Lock()
+			unread = append(unread, event)
+			mu.Unlock()
+		case AgentStatusEvent:
+			if event.Status == "idle" {
+				select {
+				case <-done:
+				default:
+					close(done)
+				}
+			}
+		}
+	}
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for completion")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(unread) == 0 {
+		t.Fatal("no conversation:unread event emitted")
+	}
+	last := unread[len(unread)-1]
+	if last.ConversationID != "__default__" || last.Count < 1 {
+		t.Fatalf("unexpected unread event: %#v", last)
 	}
 }

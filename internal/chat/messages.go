@@ -214,6 +214,10 @@ func (s *ChatService) DeleteMessage(messageID string) error {
 	if active {
 		return fmt.Errorf("stop the message before deleting it")
 	}
+	message, err := s.messages.Get(messageID)
+	if err != nil {
+		return err
+	}
 	if err := s.messages.SoftDelete(messageID); err != nil {
 		return err
 	}
@@ -231,5 +235,6 @@ func (s *ChatService) DeleteMessage(messageID string) error {
 	s.emitFn("conversation:message-deleted", map[string]string{
 		"messageId": messageID,
 	})
+	s.emitUnread(message.ConversationID)
 	return nil
 }

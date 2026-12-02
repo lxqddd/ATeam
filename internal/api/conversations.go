@@ -25,6 +25,7 @@ type ConversationService struct {
 	conversations *store.ConversationRepo
 	teams         *store.TeamRepo
 	openDirectory func() (string, error)
+	emitFn        func(name string, data any)
 }
 
 func NewConversationService(
@@ -35,7 +36,15 @@ func NewConversationService(
 		conversations: conversations,
 		teams:         teams,
 		openDirectory: openWorkspaceDirectory,
+		emitFn:        emitEvent,
 	}
+}
+
+// conversationUnreadEvent mirrors chat.UnreadEvent for the payload emitted
+// after a read report clears the badge.
+type conversationUnreadEvent struct {
+	ConversationID string `json:"conversationId"`
+	Count          int    `json:"count"`
 }
 
 func openWorkspaceDirectory() (string, error) {
@@ -153,7 +162,15 @@ func (s *ConversationService) MarkConversationRead(id string, seq int64) error {
 	if _, err := s.getUserConversation(id); err != nil {
 		return err
 	}
-	return s.conversations.MarkRead(id, seq)
+	if err := s.conversations.MarkRead(id, seq); err != nil {
+		return err
+	}
+	if count, err := s.conversations.UnreadCount(id); err == nil && s.emitFn != nil {
+		s.emitFn("conversation:unread", conversationUnreadEvent{
+			ConversationID: id, Count: count,
+		})
+	}
+	return nil
 }
 
 func (s *ConversationService) getUserConversation(id string) (store.Conversation, error) {

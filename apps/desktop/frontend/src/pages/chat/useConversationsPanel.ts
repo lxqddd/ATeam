@@ -4,7 +4,7 @@ import * as ConversationService from "../../../bindings/github.com/lxqddd/ATeam/
 import * as TeamService from "../../../bindings/github.com/lxqddd/ATeam/internal/api/teamservice";
 import type { ConversationView } from "../../../bindings/github.com/lxqddd/ATeam/internal/api/models";
 import type { Team } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
-import { onMessageCreated } from "../../lib/events";
+import { onMessageCreated, onUnread } from "../../lib/events";
 import { useI18n } from "../../lib/useI18n";
 import { useUiStore } from "../../stores/ui";
 
@@ -77,6 +77,26 @@ export function useConversationsPanel() {
       window.clearTimeout(timer);
     };
   }, [load]);
+
+  // Badges update immediately from unread events; the debounced list reload
+  // above stays as the fallback for ordering and full refreshes. The open
+  // conversation is skipped because visiting it already marks it read.
+  useEffect(() => {
+    const activeID = pathname.startsWith("/chat/")
+      ? pathname.slice("/chat/".length)
+      : "";
+    const off = onUnread((event) => {
+      if (event.conversationId === activeID) return;
+      setConversations((previous) =>
+        previous.map((conversation) =>
+          conversation.id === event.conversationId
+            ? { ...conversation, unread: event.count }
+            : conversation,
+        ),
+      );
+    });
+    return off;
+  }, [pathname]);
 
   async function toggleArchived(conversation: ConversationView) {
     setBusyID(conversation.id);

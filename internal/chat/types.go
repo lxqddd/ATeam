@@ -45,6 +45,12 @@ type Delta struct {
 	Delta     string `json:"delta"`
 }
 
+// UnreadEvent reports the unread agent-message count of a conversation.
+type UnreadEvent struct {
+	ConversationID string `json:"conversationId"`
+	Count          int    `json:"count"`
+}
+
 type RoutingEvent struct {
 	ConversationID string   `json:"conversationId"`
 	UserMessageID  string   `json:"userMessageId"`
