@@ -192,6 +192,7 @@ func main() {
 		ToolsConfirmed:    sessionState.ToolsConfirmed,
 		SetToolsConfirmed: sessionState.SetToolsConfirmed,
 		RecordToolLogs:    toolLogs.CreateMany,
+		Logger:            logger,
 		SessionStats: func(
 			ctx context.Context, runner *agent.Runner,
 		) (*agent.SessionStats, error) {
