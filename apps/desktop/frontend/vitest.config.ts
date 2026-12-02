@@ -16,14 +16,14 @@ export default defineConfig({
         "src/test-setup.ts",
         "src/vite-env.d.ts",
       ],
-      // Baseline measured on 2026-12-02 with 28 test files / 115 tests;
-      // raised after adding the event pipeline and GroupRow tests.
+      // Baseline measured on 2026-12-02 with 32 test files / 143 tests;
+      // raised after adding the models/agents flow tests.
       // Thresholds sit at the baseline so coverage cannot regress silently.
       thresholds: {
-        statements: 72.5,
-        branches: 65.16,
-        functions: 67.32,
-        lines: 74.39,
+        statements: 78.39,
+        branches: 68.71,
+        functions: 75.63,
+        lines: 80.91,
       },
     },
   },

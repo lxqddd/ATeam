@@ -1,6 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Model, Provider } from "../../../bindings/github.com/lxqddd/ATeam/internal/store/models";
 
 const mocks = vi.hoisted(() => ({
   listProviders: vi.fn(),
@@ -182,5 +183,117 @@ describe("ModelsPage", () => {
 
     expect(mocks.saveModel).toHaveBeenCalled();
     expect(mocks.saveProviderKey).toHaveBeenCalledWith("p1", "sk-model");
+  });
+});
+
+function providerFixture(overrides: Partial<Provider> = {}): Provider {
+  return {
+    id: "p1",
+    kind: "preset",
+    providerKey: "deepseek",
+    name: "DeepSeek",
+    baseUrl: "https://api.deepseek.com",
+    apiType: "openai-completions",
+    envVar: "DEEPSEEK_API_KEY",
+    enabled: true,
+    createdAt: "",
+    updatedAt: "",
+    ...overrides,
+  };
+}
+
+function modelFixture(overrides: Partial<Model> = {}): Model {
+  return {
+    id: "m1",
+    providerId: "p1",
+    modelKey: "deepseek-chat",
+    displayName: "DeepSeek Chat",
+    contextWindow: 128000,
+    maxTokens: 8192,
+    reasoning: false,
+    inputModalities: '["text"]',
+    costJson: "{}",
+    enabled: true,
+    source: "",
+    ...overrides,
+  };
+}
+
+async function waitEnabled(name: string) {
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name })).toBeEnabled(),
+  );
+}
+
+describe("ModelsPage provider actions", () => {
+  beforeEach(() => {
+    mocks.listProviders.mockResolvedValue([providerFixture()]);
+    mocks.listModels.mockResolvedValue([modelFixture()]);
+  });
+
+  it("edits a provider", async () => {
+    mocks.updateProvider.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ModelsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "编辑供应商" }));
+    const name = screen.getByDisplayValue("DeepSeek");
+    await user.clear(name);
+    await user.type(name, "DeepSeek 2");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(mocks.updateProvider).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ name: "DeepSeek 2" }),
+      ),
+    );
+  });
+
+  it("updates an existing provider key", async () => {
+    mocks.saveProviderKey.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ModelsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "设置 Key" }));
+    await user.type(screen.getByLabelText("API Key"), "sk-x");
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(mocks.saveProviderKey).toHaveBeenCalledWith("p1", "sk-x");
+    expect(
+      await screen.findByText(/Key 已保存到本地配置文件/),
+    ).toBeInTheDocument();
+  });
+
+  it("fetches models, toggles provider and model, and deletes them", async () => {
+    mocks.listModels.mockResolvedValue([modelFixture({ enabled: false })]);
+    mocks.fetchModels.mockResolvedValue(undefined);
+    mocks.setProviderEnabled.mockResolvedValue(undefined);
+    mocks.setModelEnabled.mockResolvedValue(undefined);
+    mocks.deleteModel.mockResolvedValue(undefined);
+    mocks.deleteProvider.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<ModelsPage />);
+
+    await user.click(await screen.findByRole("button", { name: "拉取模型" }));
+    expect(mocks.fetchModels).toHaveBeenCalledWith("p1");
+
+    await waitEnabled("停用");
+    await user.click(screen.getByRole("button", { name: "停用" }));
+    expect(mocks.setProviderEnabled).toHaveBeenCalledWith("p1", false);
+
+    await waitEnabled("启用");
+    await user.click(screen.getByRole("button", { name: "启用" }));
+    expect(mocks.setModelEnabled).toHaveBeenCalledWith("m1", true);
+
+    await waitEnabled("删除模型 deepseek-chat");
+    await user.click(
+      screen.getByRole("button", { name: "删除模型 deepseek-chat" }),
+    );
+    expect(mocks.deleteModel).toHaveBeenCalledWith("m1");
+
+    await waitEnabled("删除供应商");
+    await user.click(screen.getByRole("button", { name: "删除供应商" }));
+    expect(mocks.deleteProvider).toHaveBeenCalledWith("p1");
   });
 });

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,6 +41,22 @@ function renderPage() {
     </MemoryRouter>,
   );
 }
+
+const agent = {
+  id: "a1",
+  name: "架构师",
+  avatarPath: "",
+  role: "架构",
+  description: "",
+  systemPrompt: "",
+  modelId: "",
+  thinkingLevel: "off",
+  toolsLevel: "none",
+  enabled: true,
+  isSystem: false,
+  createdAt: "",
+  updatedAt: "",
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -122,5 +138,55 @@ describe("AgentsPage", () => {
     expect(await screen.findByText("架构师")).toBeInTheDocument();
     expect(await screen.findByText("DeepSeek Chat")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑 Agent" })).toBeInTheDocument();
+  });
+
+  it("duplicates an agent and shows the notice", async () => {
+    mocks.listAgents.mockResolvedValue([agent]);
+    mocks.duplicateAgent.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "复制 Agent" }));
+
+    expect(mocks.duplicateAgent).toHaveBeenCalledWith("a1");
+    expect(await screen.findByText("已复制 Agent")).toBeInTheDocument();
+  });
+
+  it("toggles and deletes agents", async () => {
+    mocks.listAgents.mockResolvedValue([agent]);
+    mocks.setAgentEnabled.mockResolvedValue(undefined);
+    mocks.deleteAgent.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "停用" }));
+    expect(mocks.setAgentEnabled).toHaveBeenCalledWith("a1", false);
+
+    await user.click(screen.getByRole("button", { name: "删除 Agent" }));
+    expect(mocks.deleteAgent).toHaveBeenCalledWith("a1");
+  });
+
+  it("edits an existing agent", async () => {
+    mocks.listAgents.mockResolvedValue([agent]);
+    mocks.updateAgent.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "编辑 Agent" }));
+    expect(screen.getByText("编辑 架构师")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+
+    await waitFor(() =>
+      expect(mocks.updateAgent).toHaveBeenCalledWith(
+        "a1",
+        expect.objectContaining({ name: "架构师" }),
+      ),
+    );
+  });
+
+  it("shows load errors", async () => {
+    mocks.listAgents.mockRejectedValue(new Error("load failed"));
+    renderPage();
+    expect(await screen.findByText("load failed")).toBeInTheDocument();
   });
 });
