@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"path/filepath"
 	"strings"
 
@@ -41,6 +42,7 @@ type ProviderService struct {
 	secrets  secret.ProviderKeys
 	piDir    string
 	redactor *app.Redactor
+	logger   *slog.Logger
 	testFn   providerTestFunc
 	fetchFn  fetchModelsFunc
 }
@@ -51,10 +53,15 @@ func NewProviderService(
 	secrets secret.ProviderKeys,
 	piDir string,
 	redactor *app.Redactor,
+	logger *slog.Logger,
 ) *ProviderService {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	return &ProviderService{
 		repo: repo, settings: settings, secrets: secrets, piDir: piDir,
-		redactor: redactor, testFn: runProviderTest, fetchFn: runFetchModels,
+		redactor: redactor, logger: logger,
+		testFn: runProviderTest, fetchFn: runFetchModels,
 	}
 }
 
@@ -212,7 +219,12 @@ func (s *ProviderService) UpdateProvider(id string, input ProviderInput) (store.
 				return store.Provider{}, err
 			}
 			s.redactor.Register(key)
-			_ = s.secrets.DeleteKey(id, oldProviderKey)
+			if err := s.secrets.DeleteKey(id, oldProviderKey); err != nil {
+				s.logger.Warn(
+					"failed to delete old provider key",
+					"providerId", id, "error", err,
+				)
+			}
 		}
 	}
 	if err := s.writeConfig(); err != nil {
@@ -240,7 +252,12 @@ func (s *ProviderService) DeleteProvider(id string) error {
 	if err != nil {
 		return err
 	}
-	_ = s.secrets.DeleteKey(provider.ID, provider.ProviderKey)
+	if err := s.secrets.DeleteKey(provider.ID, provider.ProviderKey); err != nil {
+		s.logger.Warn(
+			"failed to delete provider key",
+			"providerId", provider.ID, "error", err,
+		)
+	}
 	if err := s.repo.DeleteProvider(id); err != nil {
 		return err
 	}

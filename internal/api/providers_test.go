@@ -28,7 +28,7 @@ func newTestProviderService(t *testing.T) (*ProviderService, *store.ProviderRepo
 	repo := store.NewProviderRepo(db)
 	settings := store.NewSettingsRepo(db)
 	secrets := secret.NewAuthFile(filepath.Join(t.TempDir(), "auth.json"))
-	svc := NewProviderService(repo, settings, secrets, t.TempDir(), app.NewRedactor())
+	svc := NewProviderService(repo, settings, secrets, t.TempDir(), app.NewRedactor(), nil)
 	return svc, repo, settings, db
 }
 
@@ -475,7 +475,7 @@ func TestProviderKeySavedToAuthFile(t *testing.T) {
 	authPath := filepath.Join(dir, "auth.json")
 	secrets := secret.NewStore(authPath, filepath.Join(dir, "secrets.json"))
 	repo := store.NewProviderRepo(db)
-	svc := NewProviderService(repo, store.NewSettingsRepo(db), secrets, t.TempDir(), app.NewRedactor())
+	svc := NewProviderService(repo, store.NewSettingsRepo(db), secrets, t.TempDir(), app.NewRedactor(), nil)
 	provider, err := svc.AddPreset("deepseek")
 	if err != nil {
 		t.Fatal(err)
