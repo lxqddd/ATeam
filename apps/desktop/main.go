@@ -32,7 +32,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer closeLog()
+	defer func() { _ = closeLog() }()
 	fatal := func(err error) {
 		log.Fatal(redactor.Redact(err.Error()))
 	}

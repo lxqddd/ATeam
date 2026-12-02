@@ -51,13 +51,11 @@ func Migrate(db *sql.DB) error {
 		return err
 	}
 	pending := false
-	versions := make([]int, 0, len(names))
 	for _, name := range names {
 		version, err := migrationVersion(name)
 		if err != nil {
 			return err
 		}
-		versions = append(versions, version)
 		var applied int
 		if err := db.QueryRow(
 			`SELECT COUNT(*) FROM schema_migrations WHERE version=?`, version,
@@ -120,7 +118,9 @@ func applyMigration(db *sql.DB, name string, version int, body string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	// Rollback is a no-op after a successful Commit, and its error is not
+	// actionable on these paths.
+	defer func() { _ = tx.Rollback() }()
 
 	if _, err := tx.Exec(body); err != nil {
 		return fmt.Errorf("apply %s: %w", name, err)

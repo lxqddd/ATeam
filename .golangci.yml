@@ -1,0 +1,26 @@
+# golangci-lint configuration (v2).
+# Local usage: pnpm lint:go  (or: golangci-lint run)
+# Required version: golangci-lint v2.x
+version: "2"
+
+run:
+  timeout: 5m
+
+issues:
+  # Report every occurrence so repeated findings are not hidden by the caps.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  default: standard
+
+  exclusions:
+    # The Go team's standard errcheck exclusions: cleanup calls (Close,
+    # os.Remove, fmt.Print*) where the error cannot be acted on.
+    presets:
+      - std-error-handling
+
+    # Wails build scaffolding contains per-platform stub files that do not
+    # build on every host; they are not part of the application code.
+    paths:
+      - apps/desktop/build
