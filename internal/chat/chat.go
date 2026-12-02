@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -42,6 +43,7 @@ type ChatOptions struct {
 	RecordAgentUsage func(
 		conversationID, agentID string, stats agent.SessionStats,
 	) error
+	Logger *slog.Logger
 }
 
 type ChatService struct {
@@ -67,6 +69,7 @@ type ChatService struct {
 		conversationID, agentID string, stats agent.SessionStats,
 	) error
 	emitFn func(name string, data any)
+	logger *slog.Logger
 
 	mu            sync.Mutex
 	active        map[string]context.CancelFunc
@@ -97,6 +100,10 @@ type toolConfirmation struct {
 }
 
 func NewChatService(opts ChatOptions) *ChatService {
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	return &ChatService{
 		messages:          opts.Messages,
 		conversations:     opts.Conversations,
@@ -114,6 +121,7 @@ func NewChatService(opts ChatOptions) *ChatService {
 		sessionStats:      opts.SessionStats,
 		recordAgentUsage:  opts.RecordAgentUsage,
 		emitFn:            emitEvent,
+		logger:            logger,
 		active:            map[string]context.CancelFunc{},
 		rounds:            map[string]*roundState{},
 		queues:            map[string][]queuedMessage{},
@@ -125,6 +133,30 @@ func emitEvent(name string, data any) {
 	if app := application.Get(); app != nil {
 		app.Event.Emit(name, data)
 	}
+}
+
+// logStoreError records a failed write that the round could not recover from,
+// so UI state drifting from the database is diagnosable. The application
+// logger redacts secrets before records reach the log file.
+func (s *ChatService) logStoreError(
+	op, conversationID, messageID string, err error,
+) {
+	if err == nil {
+		return
+	}
+	logger := s.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	attrs := []any{"op", op}
+	if conversationID != "" {
+		attrs = append(attrs, "conversationId", conversationID)
+	}
+	if messageID != "" {
+		attrs = append(attrs, "messageId", messageID)
+	}
+	attrs = append(attrs, "error", err)
+	logger.Error("chat persistence failed", attrs...)
 }
 
 func (s *ChatService) GetMessages(conversationID string) ([]Message, error) {
@@ -179,8 +211,12 @@ func (s *ChatService) SendMessage(
 		return "", err
 	}
 	if s.conversations != nil {
-		_, _ = s.conversations.SetTitleIfEmpty(conversationID, text)
-		_ = s.conversations.Touch(conversationID)
+		if _, err := s.conversations.SetTitleIfEmpty(conversationID, text); err != nil {
+			s.logStoreError("conversations.SetTitleIfEmpty", conversationID, "", err)
+		}
+		if err := s.conversations.Touch(conversationID); err != nil {
+			s.logStoreError("conversations.Touch", conversationID, "", err)
+		}
 	}
 	var round *roundState
 	if queued {
@@ -240,7 +276,9 @@ func (s *ChatService) finishPending(round *roundState) {
 				conversationID, queued.user, queued.text, queued.mentions,
 			)
 			s.rounds[conversationID] = next
-			_ = s.messages.Update(queued.user.ID, queued.text, "done", "")
+			if err := s.messages.Update(queued.user.ID, queued.text, "done", ""); err != nil {
+				s.logStoreError("messages.Update", conversationID, queued.user.ID, err)
+			}
 			started = queued.user
 			started.Status = "done"
 			hasNext = true

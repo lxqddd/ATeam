@@ -82,7 +82,9 @@ func (s *ChatService) runReply(
 	s.emitAgentStatus(round.conversationID, agentID, "thinking")
 
 	if ok, status, errText := s.requireToolsConfirmation(ctx, reply, agentID); !ok {
-		_ = s.messages.UpdateParts(reply.ID, "", "[]", "", status, errText)
+		if err := s.messages.UpdateParts(reply.ID, "", "[]", "", status, errText); err != nil {
+			s.logStoreError("messages.UpdateParts", round.conversationID, reply.ID, err)
+		}
 		reply.Content = ""
 		reply.ContentJSON = "[]"
 		reply.Status = status
@@ -98,7 +100,9 @@ func (s *ChatService) runReply(
 		ctx, round.conversationID, agentID,
 	)
 	if err != nil {
-		_ = s.messages.Update(reply.ID, "", "error", err.Error())
+		if updateErr := s.messages.Update(reply.ID, "", "error", err.Error()); updateErr != nil {
+			s.logStoreError("messages.Update", round.conversationID, reply.ID, updateErr)
+		}
 		reply.Status = "error"
 		reply.Error = err.Error()
 		s.emitFn("conversation:message-updated", toAPIMessage(reply))
@@ -200,21 +204,27 @@ func (s *ChatService) runReply(
 		content.Reset()
 		thinking.Reset()
 		if s.resetSession != nil {
-			_ = s.resetSession(round.conversationID, agentID)
+			if err := s.resetSession(round.conversationID, agentID); err != nil {
+				s.logStoreError("resetSession", round.conversationID, reply.ID, err)
+			}
 		}
 	}
 	usageJSON := messageUsageJSON(usage)
-	_ = s.messages.UpdateParts(
+	if err := s.messages.UpdateParts(
 		reply.ID, content.String(),
 		contentPartsJSON(
 			content.String(), thinking.String(), toolCalls, toolResults,
 		),
 		usageJSON, status, errText,
-	)
+	); err != nil {
+		s.logStoreError("messages.UpdateParts", round.conversationID, reply.ID, err)
+	}
 	if s.recordToolLogs != nil && (len(toolCalls) > 0 || len(toolResults) > 0) {
-		_ = s.recordToolLogs(buildToolLogs(
+		if err := s.recordToolLogs(buildToolLogs(
 			round.conversationID, agentID, reply.ID, toolCalls, toolResults,
-		))
+		)); err != nil {
+			s.logStoreError("recordToolLogs", round.conversationID, reply.ID, err)
+		}
 	}
 	if s.sessionStats != nil && !interrupted {
 		statsCtx, statsCancel := context.WithTimeout(
@@ -223,9 +233,13 @@ func (s *ChatService) runReply(
 		if stats, err := s.sessionStats(statsCtx, runner); err == nil &&
 			stats != nil {
 			if s.recordAgentUsage != nil {
-				_ = s.recordAgentUsage(
+				if err := s.recordAgentUsage(
 					round.conversationID, agentID, *stats,
-				)
+				); err != nil {
+					s.logStoreError(
+						"recordAgentUsage", round.conversationID, reply.ID, err,
+					)
+				}
 			}
 			s.emitFn("conversation:usage", UsageEvent{
 				ConversationID: round.conversationID,
@@ -237,11 +251,15 @@ func (s *ChatService) runReply(
 	if runErr == nil && !blocked {
 		success = true
 		if s.advance != nil && maxSeq > 0 {
-			_ = s.advance(round.conversationID, agentID, maxSeq)
+			if err := s.advance(round.conversationID, agentID, maxSeq); err != nil {
+				s.logStoreError("sessionState.Advance", round.conversationID, reply.ID, err)
+			}
 		}
 	}
 	if s.conversations != nil {
-		_ = s.conversations.Touch(round.conversationID)
+		if err := s.conversations.Touch(round.conversationID); err != nil {
+			s.logStoreError("conversations.Touch", round.conversationID, reply.ID, err)
+		}
 	}
 	reply.Content = content.String()
 	reply.Status = status

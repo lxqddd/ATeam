@@ -77,7 +77,9 @@ func (s *ChatService) RetryMessage(messageID string) error {
 	round := newRound(conversationID, user, user.Content, nil)
 	round.pending = 2
 	s.rounds[conversationID] = round
-	_ = s.messages.UpdateParts(message.ID, "", "[]", "", "streaming", "")
+	if err := s.messages.UpdateParts(message.ID, "", "[]", "", "streaming", ""); err != nil {
+		s.logStoreError("messages.UpdateParts", conversationID, message.ID, err)
+	}
 	message.Content = ""
 	message.ContentJSON = "[]"
 	message.Status = "streaming"
@@ -185,7 +187,9 @@ func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error 
 		}
 	}
 	if payload, err := json.Marshal(route); err == nil {
-		_ = s.messages.SetRoute(userMessageID, string(payload))
+		if err := s.messages.SetRoute(userMessageID, string(payload)); err != nil {
+			s.logStoreError("messages.SetRoute", conversationID, userMessageID, err)
+		}
 	}
 	s.emitRoute(conversationID, userMessageID, "reroute", route)
 	s.createAndLaunch(round, targetAgentID, round.text)

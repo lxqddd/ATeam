@@ -80,7 +80,9 @@ func (s *ChatService) beginRound(round *roundState) {
 
 	if s.routingEnabled() {
 		if payload, err := json.Marshal(route); err == nil {
-			_ = s.messages.SetRoute(round.user.ID, string(payload))
+			if err := s.messages.SetRoute(round.user.ID, string(payload)); err != nil {
+				s.logStoreError("messages.SetRoute", round.conversationID, round.user.ID, err)
+			}
 		}
 		s.emitRoute(round.conversationID, round.user.ID, "done", route)
 	}
