@@ -38,7 +38,7 @@ describe("theme bootstrap", () => {
       }),
     );
 
-    // eslint-disable-next-line no-eval -- run the classic bootstrap in the jsdom window
+    // Run the classic bootstrap script inside the jsdom window.
     window.eval(source);
 
     const root = document.documentElement;

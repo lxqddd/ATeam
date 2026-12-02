@@ -59,6 +59,9 @@ export function MessageList({
 
   const listRef = useRef<HTMLDivElement>(null);
   const virtualized = messages.length > VIRTUAL_SCROLL_THRESHOLD;
+  // TanStack Virtual returns non-memoizable functions by design; skipping
+  // compiler memoization for this component is the supported behavior.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const rowVirtualizer = useVirtualizer({
     count: virtualized ? messages.length : 0,
     getScrollElement: () => listRef.current,

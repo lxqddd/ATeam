@@ -86,9 +86,13 @@ export function ChatPage() {
     };
   }, [routeConversationID]);
 
-  const lastUserMessageID = [...messages]
-    .reverse()
-    .find((message) => message.role === "user")?.id;
+  let lastUserMessageID: string | undefined;
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index].role === "user") {
+      lastUserMessageID = messages[index].id;
+      break;
+    }
+  }
   const pendingConfirmation = pendingConfirmations[0];
 
   return (
