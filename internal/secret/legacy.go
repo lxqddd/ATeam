@@ -18,22 +18,39 @@ type LegacyStore interface {
 	Delete(service, account string) error
 }
 
-type KeyringStore struct{}
+// KeyringStore talks to the OS keychain. The function fields are nil in
+// production; tests inject fakes so they never touch the real keychain.
+type KeyringStore struct {
+	setFn    func(service, account, value string) error
+	getFn    func(service, account string) (string, error)
+	deleteFn func(service, account string) error
+}
 
-func (KeyringStore) Set(service, account, value string) error {
+func (k KeyringStore) Set(service, account, value string) error {
+	if k.setFn != nil {
+		return k.setFn(service, account, value)
+	}
 	return keyring.Set(service, account, value)
 }
 
-func (KeyringStore) Get(service, account string) (string, error) {
-	value, err := keyring.Get(service, account)
+func (k KeyringStore) Get(service, account string) (string, error) {
+	get := k.getFn
+	if get == nil {
+		get = keyring.Get
+	}
+	value, err := get(service, account)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", ErrNotFound
 	}
 	return value, err
 }
 
-func (KeyringStore) Delete(service, account string) error {
-	err := keyring.Delete(service, account)
+func (k KeyringStore) Delete(service, account string) error {
+	del := k.deleteFn
+	if del == nil {
+		del = keyring.Delete
+	}
+	err := del(service, account)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
