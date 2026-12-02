@@ -56,7 +56,7 @@ func (s *ChatService) requireToolsConfirmation(
 	select {
 	case <-pending.done:
 		if !pending.allow {
-			return false, "error", "用户未确认完整工具调用"
+			return false, "error", errorToolConfirmationIncomplete
 		}
 		return true, "", ""
 	case <-ctx.Done():

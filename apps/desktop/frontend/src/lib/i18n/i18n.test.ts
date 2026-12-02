@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { enUS } from "./en-US";
-import { translate } from "./index";
+import { translate, translateCode } from "./index";
 import { zhCN } from "./zh-CN";
 import { formatCompactNumber, formatRelativeTime } from "../format";
 
@@ -49,6 +49,23 @@ describe("i18n", () => {
       "Lead → Alice",
     );
     expect(translate("zh-CN", "missing.key")).toBe("missing.key");
+  });
+
+  it("translates backend codes and keeps legacy text", () => {
+    expect(translateCode("zh-CN", "chat.routeReason", "reroute_requested")).toBe(
+      "换人回答",
+    );
+    expect(
+      translateCode("en-US", "chat.routeReason", "reroute_requested"),
+    ).not.toBe("换人回答");
+    // Rows persisted before codes existed carry raw text; it is shown as-is.
+    expect(translateCode("en-US", "chat.routeReason", "换人回答")).toBe(
+      "换人回答",
+    );
+    // Unknown future codes degrade to the raw value instead of a missing key.
+    expect(translateCode("en-US", "chat.backendError", "unknown_code")).toBe(
+      "unknown_code",
+    );
   });
 
   it("formats numbers and relative times per locale", () => {

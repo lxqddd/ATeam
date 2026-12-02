@@ -178,12 +178,12 @@ func (s *ChatService) RerouteMessage(userMessageID, targetAgentID string) error 
 	route := MessageRoute{
 		Action:   "delegate",
 		Targets:  []string{targetAgentID},
-		Reason:   "换人回答",
+		Reason:   reasonRerouteRequested,
 		Rerouted: true,
 	}
 	if targetAgentID == leadAgentID {
 		route = MessageRoute{
-			Action: "answer", Reason: "换人回答", Rerouted: true,
+			Action: "answer", Reason: reasonRerouteRequested, Rerouted: true,
 		}
 	}
 	if payload, err := json.Marshal(route); err == nil {

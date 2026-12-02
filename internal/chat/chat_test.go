@@ -462,7 +462,7 @@ func TestRecoverPendingMessagesFailsQueuedUserMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if recovered.Status != "error" || !strings.Contains(recovered.Error, "排队") {
+	if recovered.Status != "error" || recovered.Error != errorQueuedInterrupted {
 		t.Fatalf("queued message was not failed: %#v", recovered)
 	}
 	untouched, err := svc.messages.Get(done.ID)

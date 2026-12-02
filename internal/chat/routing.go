@@ -57,7 +57,7 @@ func (s *ChatService) beginRound(round *roundState) {
 		route = MessageRoute{
 			Action:  "delegate",
 			Targets: round.mentions,
-			Reason:  "用户直接指定",
+			Reason:  reasonUserSpecified,
 		}
 	case s.routingEnabled():
 		route = s.decideRoute(round.conversationID, round.user, round.text)
@@ -74,7 +74,7 @@ func (s *ChatService) beginRound(round *roundState) {
 		route = MessageRoute{
 			Action:  "delegate",
 			Targets: []string{agentID},
-			Reason:  "默认回答者",
+			Reason:  reasonDefaultResponder,
 		}
 	}
 
@@ -119,7 +119,7 @@ func (s *ChatService) decideRoute(
 ) MessageRoute {
 	members, err := s.members(conversationID)
 	if err != nil {
-		return fallbackRoute("读取团队成员失败，由主 Agent 回答", err)
+		return fallbackRoute(reasonMembersUnavailable, err)
 	}
 	names := map[string]string{}
 	roster := make([]store.Agent, 0, len(members))
@@ -135,14 +135,14 @@ func (s *ChatService) decideRoute(
 	if len(roster) == 0 {
 		return MessageRoute{
 			Action:   "answer",
-			Reason:   "团队暂无可用成员，由主 Agent 回答",
+			Reason:   reasonNoAvailableMembers,
 			Fallback: true,
 		}
 	}
 
 	recent, err := s.messages.List(conversationID)
 	if err != nil {
-		return fallbackRoute("读取会话历史失败，由主 Agent 回答", err)
+		return fallbackRoute(reasonHistoryUnavailable, err)
 	}
 	history := make([]store.Message, 0, len(recent))
 	for _, message := range recent {
@@ -157,7 +157,7 @@ func (s *ChatService) decideRoute(
 	defer cancel()
 	reply, err := s.router(ctx, conversationID, prompt)
 	if err != nil {
-		return fallbackRoute("路由不可用，由主 Agent 回答", err)
+		return fallbackRoute(reasonRouterUnavailable, err)
 	}
 
 	valid := make(map[string]bool, len(roster))
@@ -166,7 +166,7 @@ func (s *ChatService) decideRoute(
 	}
 	decision, err := router.ParseRouteDecision(reply, valid)
 	if err != nil {
-		return fallbackRoute("路由结果无效，由主 Agent 回答", err)
+		return fallbackRoute(reasonRouterInvalid, err)
 	}
 	return MessageRoute{
 		Action:  decision.Action,

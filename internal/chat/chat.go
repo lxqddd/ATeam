@@ -19,8 +19,6 @@ const (
 	leadAgentID  = "__lead__"
 )
 
-const queuedInterruptedError = "应用退出时该消息仍在排队，未被执行，请重新发送"
-
 type ChatOptions struct {
 	Messages       *store.MessageRepo
 	Conversations  *store.ConversationRepo
@@ -179,7 +177,7 @@ func (s *ChatService) DefaultConversationID() string {
 // previous process exited: their in-memory queue is gone, so leaving them
 // pending would strand them behind a permanent "queued" label.
 func (s *ChatService) RecoverPendingMessages() (int64, error) {
-	return s.messages.FailPendingUserMessages(queuedInterruptedError)
+	return s.messages.FailPendingUserMessages(errorQueuedInterrupted)
 }
 
 func (s *ChatService) SendMessage(
