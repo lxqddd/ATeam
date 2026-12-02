@@ -768,3 +768,35 @@ func TestBlockedToolMarkupResetsSession(t *testing.T) {
 		t.Fatalf("cursor advanced to %d on blocked output", advanced)
 	}
 }
+
+func TestBlockedToolMarkupSpanningDeltasResetsSession(t *testing.T) {
+	newRunner := func(context.Context, string, string) (*agent.Runner, func(), error) {
+		events := make(chan json.RawMessage, 4)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"我先看一下。"}}`)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"<｜DSM"}}`)
+		events <- json.RawMessage(`{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"L｜ calls>"}}`)
+		events <- json.RawMessage(`{"type":"agent_settled"}`)
+		close(events)
+		return agent.NewRunner(&fakeAgentClient{events: events}), func() {}, nil
+	}
+	env := newChatTestEnv(t, orchestrationMembers(), nil, newRunner)
+	events := attachChatEvents(env.svc)
+
+	if _, err := env.svc.SendMessage("__default__", "analyze", []string{"a"}); err != nil {
+		t.Fatal(err)
+	}
+	updated := waitMessage(t, events.updated)
+	if updated.Status != "error" || updated.Content != "" || updated.Error == "" {
+		t.Fatalf("unexpected blocked message: %#v", updated)
+	}
+	env.mu.Lock()
+	reset := append([]string(nil), env.reset...)
+	advanced := env.advances["a"]
+	env.mu.Unlock()
+	if len(reset) != 1 || reset[0] != "a" {
+		t.Fatalf("session was not reset: %#v", reset)
+	}
+	if advanced != 0 {
+		t.Fatalf("cursor advanced to %d on blocked output", advanced)
+	}
+}

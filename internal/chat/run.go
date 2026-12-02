@@ -113,6 +113,7 @@ func (s *ChatService) runReply(
 	var toolCalls []agent.ToolCall
 	var toolResults []agent.ToolResult
 	var usage agent.Usage
+	var markupScanner toolMarkupScanner
 	blocked := false
 	batcher := newDeltaBatcher(deltaFlushInterval, func(delta Delta) {
 		s.emitFn("conversation:message-delta", delta)
@@ -125,7 +126,7 @@ func (s *ChatService) runReply(
 				return
 			}
 			content.WriteString(event.Delta)
-			if containsToolMarkup(content.String()) {
+			if markupScanner.Scan(event.Delta) {
 				blocked = true
 				return
 			}
