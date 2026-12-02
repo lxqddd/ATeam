@@ -86,7 +86,9 @@ func (p *piPool) sweep(now time.Time) {
 	remaining := len(p.entries)
 	p.mu.Unlock()
 	for _, client := range idle {
-		_ = client.Close()
+		if err := client.Close(); err != nil {
+			p.logger.Warn("failed to close idle pi process", "error", err)
+		}
 	}
 	if len(idle) > 0 {
 		p.logger.Info(
@@ -146,7 +148,9 @@ func (p *piPool) Acquire(
 	p.mu.Unlock()
 
 	if stale != nil {
-		_ = stale.Close()
+		if err := stale.Close(); err != nil {
+			p.logger.Warn("failed to close stale pi process", "error", err)
+		}
 		reason := "pi process exited; restarting"
 		if staleAlive {
 			reason = "pi process configuration changed; restarting"

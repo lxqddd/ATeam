@@ -109,7 +109,7 @@ func main() {
 		redactor.RegisterAll(keys)
 	}
 	providerService := api.NewProviderService(
-		providerRepo, settingsRepo, secrets, dirs.Pi, redactor,
+		providerRepo, settingsRepo, secrets, dirs.Pi, redactor, logger,
 	)
 	if err := providerService.RefreshModelsConfig(); err != nil {
 		fatal(err)
