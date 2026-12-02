@@ -49,6 +49,10 @@ export const enUS: Dictionary = {
   "common.unknownError": "Unknown error",
   "common.copiedAgent": "Agent duplicated",
 
+  "errorBoundary.title": "Something went wrong",
+  "errorBoundary.body": "A rendering error occurred: {{message}}",
+  "errorBoundary.reload": "Reload",
+
   "theme.system": "System",
   "theme.light": "Light",
   "theme.dark": "Dark",
