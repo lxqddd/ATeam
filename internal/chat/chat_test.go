@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -197,6 +198,9 @@ func TestSendMessageBatchesStreamingDeltas(t *testing.T) {
 	var merged strings.Builder
 	for _, delta := range *deltas {
 		merged.WriteString(delta.Delta)
+		if delta.ConversationID != "__default__" {
+			t.Fatalf("delta missing conversation id: %#v", delta)
+		}
 	}
 	if merged.String() != want {
 		t.Fatalf("streamed content mismatch: %d chars", merged.Len())
@@ -672,5 +676,86 @@ func TestSendMessageEmitsUnreadCount(t *testing.T) {
 	last := unread[len(unread)-1]
 	if last.ConversationID != "__default__" || last.Count < 1 {
 		t.Fatalf("unexpected unread event: %#v", last)
+	}
+}
+
+func TestResponderFailureEmitsCodedError(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	svc.responder = func(string) (string, error) {
+		return "", errors.New("no agent available")
+	}
+	var payload map[string]string
+	done := make(chan struct{})
+	svc.emitFn = func(name string, data any) {
+		if name != "conversation:error" {
+			return
+		}
+		if values, ok := data.(map[string]string); ok {
+			payload = values
+		}
+		select {
+		case <-done:
+		default:
+			close(done)
+		}
+	}
+
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout waiting for error event")
+	}
+	if payload["code"] != errorResponderFailed {
+		t.Fatalf("unexpected error payload: %#v", payload)
+	}
+	if payload["conversationId"] != "__default__" || payload["message"] == "" {
+		t.Fatalf("unexpected error payload: %#v", payload)
+	}
+}
+
+func TestDeleteMessageEmitsConversationID(t *testing.T) {
+	svc := newTestChatService(t, immediateRunner("Hi"))
+	var mu sync.Mutex
+	var deleted map[string]string
+	done := make(chan struct{})
+	svc.emitFn = func(name string, data any) {
+		if name == "conversation:message-deleted" {
+			if values, ok := data.(map[string]string); ok {
+				mu.Lock()
+				deleted = values
+				mu.Unlock()
+			}
+		}
+		if status, ok := data.(AgentStatusEvent); ok && status.Status == "idle" {
+			select {
+			case <-done:
+			default:
+				close(done)
+			}
+		}
+	}
+	if _, err := svc.SendMessage("__default__", "hello", nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout")
+	}
+
+	messages, err := svc.GetMessages("__default__")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteMessage(messages[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if deleted["conversationId"] != "__default__" || deleted["messageId"] == "" {
+		t.Fatalf("unexpected deleted payload: %#v", deleted)
 	}
 }

@@ -299,7 +299,7 @@ SQLite，WAL 模式；迁移以嵌入式 SQL 随二进制发布。
 
 | 事件 | 载荷 | 时机 |
 |---|---|---|
-| `conversation:message-created` | `{conversationId, message}` | 用户消息落库、Agent 占位消息创建 |
+| `conversation:message-created` | `message`（消息对象，含 `conversationId`） | 用户消息落库、Agent 占位消息创建 |
 | `conversation:message-delta` | `{conversationId, messageId, kind, delta}` | 文本/思考流式增量（30–50ms 批量） |
 | `conversation:message-part` | `{conversationId, messageId, part}` | 工具调用开始/结束、工具结果 |
 | `conversation:message-updated` | `{conversationId, message}` | 完成、失败、停止后的完整消息 |

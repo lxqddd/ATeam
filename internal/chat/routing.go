@@ -66,6 +66,7 @@ func (s *ChatService) beginRound(round *roundState) {
 		if err != nil {
 			s.emitFn("conversation:error", map[string]string{
 				"conversationId": round.conversationID,
+				"code":           errorResponderFailed,
 				"message":        err.Error(),
 			})
 			s.finishPending(round)

@@ -13,6 +13,7 @@ export type MessagePayload = {
 };
 
 export type DeltaPayload = {
+  conversationId?: string;
   messageId: string;
   kind: string;
   delta: string;
@@ -60,6 +61,8 @@ export type UsagePayload = {
 
 export type ErrorPayload = {
   conversationId?: string;
+  messageId?: string;
+  code?: string;
   message: string;
 };
 
